@@ -1,0 +1,259 @@
+// The Rack bridge's checks: a chain plays the engine's song, and the Core's clock layer plays it note for note.
+// No framework, as tests/tests.cpp: each CHECK prints where it failed, and the exit code is the failure count.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <tuple>
+#include <vector>
+
+#include "chain.hpp"
+#include "hocket/engine.hpp"
+#include "runner.hpp"
+
+using namespace hocket;
+using namespace bridge;
+
+static int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                                   \
+        }                                                                                 \
+    } while (0)
+
+static constexpr std::uint64_t kSeed = 0x0123456789ABCDEFull;
+
+// The default song (§13) as a chain: Rhythm, Mono, Mono · Rhythm, Mono (Bass) · Rhythm, Poly.
+static ChainDesc defaultChain() {
+    ChainDesc c;
+    c.core.masterSeed = kSeed;
+    GroupDesc leads;
+    leads.density = 10;
+    VoiceDesc lead;
+    lead.octave = 1;
+    leads.voices = {lead, lead};
+    GroupDesc bass;
+    bass.density = 6;
+    bass.range = 3;
+    VoiceDesc b;
+    b.bass = true;
+    b.octave = -1;
+    b.wander = 4;  // the default song's group Wander, on its only voice: a Rhythm has no Wander knob
+    bass.voices = {b};
+    GroupDesc chords;
+    chords.density = 2;
+    chords.steps = 32;
+    VoiceDesc chord;
+    chord.poly = true;
+    chords.voices = {chord};
+    c.groups = {leads, bass, chords};
+    assignIds(c);
+    return c;
+}
+
+// The default song with no change matrix (the matrix stays in the plugin).
+static Song defaultWithoutMatrix() {
+    Song s = defaultSong(kSeed);
+    s.matrix.clear();
+    return s;
+}
+
+using Key = std::tuple<std::int64_t, std::int64_t, int, int, std::uint64_t>;
+static std::vector<Key> keyed(const std::vector<Note>& ns) {
+    std::vector<Key> out;
+    for (const Note& n : ns) out.emplace_back(n.start, n.end, n.note, n.velocity, n.voice);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+static void chainIsTheDefaultSong() {
+    const ChainDesc c = defaultChain();
+    const Song want = defaultWithoutMatrix();
+    // The ids and seeds are the ones the engine's default song gets, in the same order.
+    CHECK(c.groups[0].id == want.groups[0].id);
+    CHECK(c.groups[0].rhythmSeed == want.groups[0].rhythmSeed);
+    CHECK(c.groups[1].voices[0].pitchSeed == want.groups[1].voices[0].pitchSeed);
+    CHECK(c.groups[2].voices[0].id == want.groups[2].voices[0].id);
+    CHECK(c.core.harmonySeed == want.harmony.seed);
+    const Built b = buildSong(c);
+    const std::int64_t end = barTicks(want) * 64;
+    const auto got = keyed(notes(b.song, 0, end)), exp = keyed(notes(want, 0, end));
+    CHECK(!exp.empty());
+    CHECK(got.size() == exp.size());
+    CHECK(got == exp);
+    // Channels run in chain order; the owners name each one's place.
+    CHECK(b.owner[0] == std::make_pair(0, 0));
+    CHECK(b.owner[2] == std::make_pair(1, 0));
+    CHECK(b.owner[3] == std::make_pair(2, 0));
+    CHECK(b.owner[4] == std::make_pair(-1, -1));
+}
+
+// Clock pulses at `bpm` and `ppqn`, `sr` samples a second, for `seconds`; every event the runner hands back.
+static void drive(Runner& r, double bpm, int ppqn, double sr, double fromSeconds, double seconds,
+                  const std::function<bool(std::int64_t)>& reset = nullptr, const std::function<bool(std::int64_t)>& run = nullptr) {
+    const double period = sr * 60.0 / (bpm * ppqn);
+    const std::int64_t first = static_cast<std::int64_t>(std::llround(fromSeconds * sr));
+    const std::int64_t last = static_cast<std::int64_t>(std::llround((fromSeconds + seconds) * sr));
+    for (std::int64_t n = first; n < last; ++n) {
+        // A pulse on the first sample at or after each k · period.
+        const bool pulse = std::floor(static_cast<double>(n) / period) > std::floor(static_cast<double>(n - 1) / period);
+        r.step(pulse, reset && reset(n), !run || run(n), static_cast<float>(sr));
+    }
+}
+
+using EKey = std::tuple<std::int64_t, int, int, int, int>;
+static std::vector<EKey> ekeyed(const std::vector<Event>& es, std::int64_t below) {
+    std::vector<EKey> out;
+    for (const Event& e : es)
+        if (e.tick < below) out.emplace_back(e.tick, e.kind, e.channel, e.note, e.velocity);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+static void clockPlaysTheEngine() {
+    const ChainDesc c = defaultChain();
+    const Built b = buildSong(c);
+    for (int ppqn : {24, 4, 96}) {
+        Runner r;
+        r.setPpqn(ppqn);
+        r.setChain(c);
+        std::vector<Event> got;
+        r.onEvent = [&](const Event& e) { got.push_back(e); };
+        const double bpm = 131.7;  // a pulse every so many samples and a fraction
+        const int bars = ppqn == 24 ? 64 : 8;
+        drive(r, bpm, ppqn, 48000.0, 0.0, (bars + 1) * 4 * 60.0 / bpm);
+        const std::int64_t end = barTicks(b.song) * bars;
+        const auto want = ekeyed(events(notes(b.song, 0, end)), end), have = ekeyed(got, end);
+        CHECK(!want.empty());
+        CHECK(have.size() == want.size());
+        CHECK(have == want);
+        if (have != want) std::fprintf(stderr, "  at PPQN %d: %zu events, want %zu\n", ppqn, have.size(), want.size());
+    }
+}
+
+static void resetStartsOver() {
+    const ChainDesc c = defaultChain();
+    Runner r;
+    r.setChain(c);
+    std::vector<Event> first, second;
+    std::vector<Event>* into = &first;
+    r.onEvent = [&](const Event& e) { into->push_back(e); };
+    const double sr = 48000.0, bpm = 120.0;
+    drive(r, bpm, 24, sr, 0.0, 10.0);  // five bars
+    const std::int64_t at = static_cast<std::int64_t>(10.0 * sr);
+    into = &second;
+    // Reset a sample after a pulse (as a clock module's reset trails its clock): that pulse is bar 0.
+    drive(r, bpm, 24, sr, 10.0, 10.0, [&](std::int64_t n) { return n == at + 1; });
+    // Everything sounding ended at the reset, and from there the song plays again from bar 0.
+    const std::int64_t span = barTicks(buildSong(c).song) * 4;
+    std::vector<Event> replay;
+    bool after = false;
+    for (const Event& e : second) {
+        if (!after && e.tick == 0 && e.kind == Event::On) after = true;
+        if (after) replay.push_back(e);
+    }
+    CHECK(after);
+    CHECK(ekeyed(replay, span) == ekeyed(first, span));
+    CHECK(r.tick() < span / 4 * 6);  // five bars on from the reset, not fifteen from the start
+}
+
+static void stopEndsNotesAndCarriesOn() {
+    const ChainDesc c = defaultChain();
+    Runner r;
+    r.setChain(c);
+    const double sr = 48000.0, bpm = 120.0;
+    drive(r, bpm, 24, sr, 0.0, 3.0);
+    CHECK(r.running());
+    const std::int64_t before = r.tick();
+    // The clock stops: four periods later every gate is down and the count holds.
+    Runner* rp = &r;
+    for (int n = 0; n < 6000; ++n) rp->step(false, false, true, static_cast<float>(sr));
+    CHECK(!r.running());
+    for (const VoiceFrame& f : r.voices())
+        for (float g : f.gate) CHECK(g == 0.f);
+    CHECK(r.tick() >= before);
+    // Pulses again: it carries on from the same count.
+    const std::int64_t held = r.tick();
+    drive(r, bpm, 24, sr, 3.125, 1.0);
+    CHECK(r.running());
+    CHECK(r.tick() > held);
+    // Run low stops it too.
+    drive(r, bpm, 24, sr, 4.125, 0.5, nullptr, [](std::int64_t) { return false; });
+    CHECK(!r.running());
+}
+
+static void changesLandWhenTheyShould() {
+    ChainDesc c = defaultChain();
+    Runner r;
+    r.setChain(c);
+    const double sr = 48000.0, bpm = 120.0;  // a bar is 2 s
+    drive(r, bpm, 24, sr, 0.0, 3.0);         // into bar 1
+    const std::uint64_t seedBefore = r.currentSong()->groups[0].rhythmSeed;
+    // A live value: in the song at once.
+    c.groups[0].density = 3;
+    r.setChain(c);
+    CHECK(r.currentSong()->groups[0].density == 3);
+    // A reroll: waits for the bar line.
+    rerollRhythm(c, 0);
+    r.setChain(c);
+    CHECK(r.currentSong()->groups[0].rhythmSeed == seedBefore);
+    drive(r, bpm, 24, sr, 3.0, 0.5);  // still bar 1
+    CHECK(r.currentSong()->groups[0].rhythmSeed == seedBefore);
+    drive(r, bpm, 24, sr, 3.5, 1.0);  // past bar 2's line
+    CHECK(r.currentSong()->groups[0].rhythmSeed == c.groups[0].rhythmSeed);
+    // A voice moved to another group: a new song from the bar line, with the frames remapped.
+    VoiceDesc moved = c.groups[0].voices.back();
+    c.groups[0].voices.pop_back();
+    c.groups[1].voices.push_back(moved);
+    r.setChain(c);
+    drive(r, bpm, 24, sr, 4.5, 2.0);
+    CHECK(r.currentSong()->groups[0].voices.size() == 1);
+    CHECK(r.currentSong()->groups[1].voices.size() == 2);
+    CHECK(r.currentSong()->groups[1].voices[1].pitchSeed == moved.pitchSeed);  // its notes go with it
+    CHECK(r.voices().size() == 4);
+}
+
+static void outputsFollowTheNotes() {
+    const ChainDesc c = defaultChain();
+    Runner r;
+    r.setChain(c);
+    std::uint32_t polyMax = 0;
+    int polyChannelsSeen = 0, turns = 0, ties = 0;
+    const double sr = 48000.0, bpm = 120.0, period = sr * 60.0 / (bpm * 24);
+    for (std::int64_t n = 0; n < static_cast<std::int64_t>(16.0 * sr); ++n) {
+        const bool pulse = std::floor(static_cast<double>(n) / period) > std::floor(static_cast<double>(n - 1) / period);
+        r.step(pulse, false, true, static_cast<float>(sr));
+        const VoiceFrame& chord = r.voices()[3];
+        int on = 0;
+        for (float g : chord.gate) on += g > 0.f;
+        polyChannelsSeen = std::max(polyChannelsSeen, on);
+        polyMax = std::max(polyMax, chord.trigs);
+        // Exactly one of the two leads holds the turn once either has played.
+        const float a = r.voices()[0].turn, b = r.voices()[1].turn;
+        if (a > 0.f || b > 0.f) turns += (a > 0.f) + (b > 0.f) == 1;
+        ties += r.voices()[0].slide > 0.f;
+    }
+    CHECK(polyChannelsSeen >= 3);  // a four-note chord across its own channels
+    CHECK(polyMax > 0);
+    CHECK(turns > 0);
+    CHECK(r.groups()[0].hits > 0);
+    CHECK(r.groups()[0].cycles >= 1);
+    CHECK(r.song().bars >= 7);
+    CHECK(r.song().phrases >= 2);
+    CHECK(r.song().changes >= 1);
+    (void)ties;
+}
+
+int main() {
+    chainIsTheDefaultSong();
+    clockPlaysTheEngine();
+    resetStartsOver();
+    stopEndsNotesAndCarriesOn();
+    changesLandWhenTheyShould();
+    outputsFollowTheNotes();
+    if (failures) std::fprintf(stderr, "%d failed\n", failures);
+    else std::printf("bridge: all passed\n");
+    return failures;
+}
