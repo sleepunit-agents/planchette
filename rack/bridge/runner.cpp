@@ -29,11 +29,15 @@ std::string fullKey(const ChainDesc& chain) {
     return k;
 }
 
-// The voices' ids by channel: two songs with the same owners can hand notes on from one to the other.
-std::vector<std::uint64_t> owners(const Built& b) {
+// The chain's shape: each group's id, then its voices' ids. Two songs of the same shape can hand notes on from one to
+// the other; any other change (a Rhythm added or removed, a voice moved, even one that keeps its channel) rebuilds the
+// runner's per-group and per-voice state.
+std::vector<std::uint64_t> shape(const Built& b) {
     std::vector<std::uint64_t> ids;
-    for (const auto& [gi, vi] : b.owner)
-        ids.push_back(gi < 0 ? 0 : b.song.groups[static_cast<std::size_t>(gi)].voices[static_cast<std::size_t>(vi)].id);
+    for (const Group& g : b.song.groups) {
+        ids.push_back(~g.id);
+        for (const Voice& v : g.voices) ids.push_back(v.id);
+    }
     return ids;
 }
 
@@ -191,9 +195,9 @@ void Runner::play(std::int64_t from, std::int64_t to) {
         const std::int64_t line = ceilDiv(from, bt) * bt;
         if (line < to) {
             if (line > from) play(from, line);
-            // The bar line: the new song from here. If the voices moved, what was sounding ends first, so no note
-            // is left on a channel that now belongs to someone else.
-            const bool moved = owners(*pending_) != owners(built_);
+            // The bar line: the new song from here. If the chain changed shape, what was sounding ends first, so no
+            // note is left on a channel that now belongs to someone else, and the frames are laid out again.
+            const bool moved = shape(*pending_) != shape(built_);
             if (moved) {
                 for (const Event& e : player_->allOff(line)) handle(e);
             }

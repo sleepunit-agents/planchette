@@ -246,7 +246,49 @@ static void outputsFollowTheNotes() {
     (void)ties;
 }
 
+// A Rhythm duplicated in place (Ctrl-D): a new, empty group lands before the voices, mid-play. The voices keep their
+// channels; only the groups change. Then the other ways a chain can change shape while it plays.
+static void chainChangesShapeWhilePlaying() {
+    const double sr = 48000.0, bpm = 120.0;
+    ChainDesc c = defaultChain();
+    Runner r;
+    r.setChain(c);
+    drive(r, bpm, 24, sr, 0.0, 3.0);
+    GroupDesc copy = c.groups[0];
+    copy.voices.clear();
+    c.groups.insert(c.groups.begin(), copy);  // the copy has the original's id: the Core gives it a fresh one
+    c.groups[0].id = 0;
+    assignIds(c);
+    r.setChain(c);
+    drive(r, bpm, 24, sr, 3.0, 4.0);
+    CHECK(r.currentSong()->groups.size() == 4);
+    CHECK(r.groups().size() == 4);
+    CHECK(r.currentSong()->groups[0].voices.empty());
+    // An empty group plays nothing, and everyone else still plays.
+    std::vector<Event> got;
+    r.onEvent = [&](const Event& e) { got.push_back(e); };
+    drive(r, bpm, 24, sr, 7.0, 4.0);
+    CHECK(!got.empty());
+    // Every group emptied; then a Rhythm with nothing at all; then back.
+    for (GroupDesc& g : c.groups) g.voices.clear();
+    r.setChain(c);
+    drive(r, bpm, 24, sr, 11.0, 4.0);
+    CHECK(r.voices().empty());
+    ChainDesc none = c;
+    none.groups.clear();
+    r.setChain(none);
+    drive(r, bpm, 24, sr, 15.0, 4.0);
+    CHECK(r.groups().empty());
+    const ChainDesc back = defaultChain();
+    r.setChain(back);
+    got.clear();
+    drive(r, bpm, 24, sr, 19.0, 4.0);
+    CHECK(r.voices().size() == 4);
+    CHECK(!got.empty());
+}
+
 int main() {
+    chainChangesShapeWhilePlaying();
     chainIsTheDefaultSong();
     clockPlaysTheEngine();
     resetStartsOver();
