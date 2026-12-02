@@ -622,6 +622,7 @@ public:
     std::pair<int, bool> chordAt(std::int64_t tick) {
         const std::int64_t bar = std::max<std::int64_t>(0, barOf(tick));
         const State& st = state(bar);
+        if (st.song.harmony.hold >= 0) return {st.song.harmony.hold % 12, false};
         auto it = progressions_.find(bar);
         if (it == progressions_.end()) {
             Progression p;
@@ -2390,6 +2391,22 @@ std::vector<std::string> View::chordsByBar(std::int64_t bar, int bars) {
         out.push_back(h.names[static_cast<std::size_t>(h.current)]);
     }
     return out;
+}
+
+std::int64_t View::stepCount(std::size_t group, std::int64_t tick) {
+    tick = std::max<std::int64_t>(0, tick);
+    impl_->track.forget(impl_->track.barOf(tick) - 70);
+    const Track::Span sp = impl_->track.at(impl_->track.barOf(tick));
+    if (group >= sp.song->groups.size()) return -1;
+    World& w = *sp.world;
+    return w.stepFrom(group, tick - sp.start * w.barTicks()).t;
+}
+
+int View::chordRoot(std::int64_t tick) {
+    tick = std::max<std::int64_t>(0, tick);
+    const Track::Span sp = impl_->track.at(impl_->track.barOf(tick));
+    World& w = *sp.world;
+    return w.chordRoot(tick - sp.start * w.barTicks());
 }
 
 HarmonyView View::harmony(std::int64_t tick) {

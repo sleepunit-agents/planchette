@@ -218,6 +218,9 @@ public:
     View& operator=(const View&) = delete;
     std::vector<Lane> lanes(std::int64_t tick);
     HarmonyView harmony(std::int64_t tick);
+    // stepCount and chordRootAt, off this View's replay: cheap to ask again and again as the song plays.
+    std::int64_t stepCount(std::size_t group, std::int64_t tick);
+    int chordRoot(std::int64_t tick);
     // §7.6's form strip: per group, per bar from `bar` on, "A" when no temporary change is on it, else a letter per
     // row (B, C, …, in matrix order; "B*" when the row varies each time it fires).
     std::vector<std::vector<std::string>> form(std::int64_t bar, int bars);

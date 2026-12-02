@@ -1,0 +1,24 @@
+{
+  "slug": "Planchette",
+  "name": "Planchette",
+  "version": "2.0.0",
+  "license": "AGPL-3.0-or-later",
+  "brand": "sleepunit",
+  "author": "Jonathan Barket",
+  "authorEmail": "",
+  "authorUrl": "",
+  "pluginUrl": "https://github.com/sleepunit-agents/planchette",
+  "manualUrl": "",
+  "sourceUrl": "https://github.com/sleepunit-agents/planchette",
+  "donateUrl": "",
+  "changelogUrl": "",
+  "modules": [
+    {"slug": "Core", "name": "Core", "description": "The song: seeds, key and clock. Starts a chain of touching modules.", "tags": ["Sequencer", "Random", "Clock modulator"]},
+    {"slug": "Harmony", "name": "Harmony", "description": "Core expander, on its left: the progression on knobs and jacks.", "tags": ["Expander", "Sequencer"]},
+    {"slug": "SongOuts", "name": "Song", "description": "Core expander, on its left: the letter playing, a Vary that comes back, and the song's outputs.", "tags": ["Expander", "Sequencer"]},
+    {"slug": "Rhythm", "name": "Rhythm", "description": "One group: its rhythm, dealt as a hocket to the voices on its right.", "tags": ["Sequencer", "Random"]},
+    {"slug": "Mono", "name": "Mono", "description": "One Lead or Bass voice of its group's hocket.", "tags": ["Sequencer"]},
+    {"slug": "Poly", "name": "Poly", "description": "One Chord voice: the song's harmony on a polyphonic cable.", "tags": ["Sequencer", "Polyphonic"]},
+    {"slug": "Swell", "name": "Swell", "description": "Slow, seeded weather around home for any value. Docks against Planchette for its clock, or runs from a Bar input.", "tags": ["Low-frequency oscillator", "Random"]}
+  ]
+}

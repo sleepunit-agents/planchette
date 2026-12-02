@@ -615,6 +615,30 @@ Replay::Replay(const Song& base) : base_(base), plain_(base) {
         }
         if (item) itemPos_[i] = items_.size(), items_.push_back(i);
     }
+    still_ = items_.empty();
+    for (const Cord& c : base.mod.cords) still_ = still_ && !c.on;
+    for (const Group& g : base.groups) still_ = still_ && clampi(g.irama, 0, 5) == 0;
+}
+
+const State& Replay::still(std::int64_t bar) {
+    const std::int64_t bt = barTicks(plain_);
+    std::vector<bool> come;
+    for (const Group& g : plain_.groups) come.push_back(g.restart >= 0 && g.restart < (bar + 1) * bt);
+    const auto it = stills_.find(come);
+    if (it != stills_.end()) return it->second;
+    // As advance() has it with nothing moving: every group anchored at 0, or at its restart once that has come.
+    State st = build(bar);
+    for (std::size_t gi = 0; gi < st.song.groups.size(); ++gi) {
+        const Group& g = st.song.groups[gi];
+        st.irama[g.id] = 0;
+        st.anchor[g.id] = come[gi] ? g.restart : 0;
+        st.stepsBefore[g.id] = come[gi] ? ceilDiv(g.restart, stepTicksIn(st, g)) : 0;
+    }
+    st.harmonyAnchor = 0;
+    st.acts.assign(recs_.size(), 0);
+    levels(st, bar);
+    fromVoices(st.song);
+    return stills_.emplace(std::move(come), std::move(st)).first->second;
 }
 
 bool Replay::passes(const Condition& c, std::size_t i, std::int64_t n, std::int64_t bar, Scope scope, std::uint64_t target,
@@ -662,6 +686,7 @@ bool Replay::passes(const Condition& c, std::size_t i, std::int64_t n, std::int6
 
 const State& Replay::at(std::int64_t bar) {
     bar = std::max<std::int64_t>(0, bar);
+    if (still_) return still(bar);
     while (static_cast<std::int64_t>(states_.size()) <= bar) advance();
     return states_[static_cast<std::size_t>(bar)];
 }
@@ -714,6 +739,37 @@ State Replay::build(std::int64_t) const {
             for (const auto& [slot, cell] : slots) st.mut.rhythm[g][slot] = cell;
         for (const auto& [k, u] : l.change.mut.harmony) st.mut.harmony[k] = u;
         for (const RegisterFlip& f : l.change.mut.registers) st.mut.registers.push_back(f);  // after the permanent ones, in layer order
+    }
+    // The live Vary, last: on what the matrix made of the patterns, as a permanent Vary Pitch and Vary Rhythm would be.
+    const int k = clampi(s.vary.depth, 0, 16);
+    if (k > 0) {
+        const std::uint64_t seed = s.vary.seed;
+        for (std::size_t gi = 0; gi < s.groups.size(); ++gi) {
+            const Group& g = s.groups[gi];
+            const int L = clampi(g.steps, 1, 64);
+            if (s.vary.rhythm && kindIn(s, SlotKind::Rhythm, gi, -1) != GenKind::Clocked) {
+                const std::vector<bool> now = hitsOf(g, st.mut);
+                std::vector<int> removable, addable;
+                const std::vector<int> P = priorityOrder(hash(g.rhythmSeed, {"hits"}), L);
+                for (auto it = P.rbegin(); it != P.rend(); ++it)
+                    if (now[*it]) removable.push_back(*it);
+                for (int slot : priorityOrder(hash(seed, {"rhythm", g.id}), L))
+                    if (!now[slot]) addable.push_back(slot);
+                const int n = std::min<int>(k, static_cast<int>(std::min(removable.size(), addable.size())));
+                for (int i = 0; i < n; ++i) {
+                    st.mut.rhythm[g.id][removable[i]] = RhythmCell{false, false, 1};
+                    st.mut.rhythm[g.id][addable[i]] = RhythmCell{true, accentAt(seed, addable[i]), gateAt(seed, addable[i], g.density)};
+                }
+            }
+            if (!s.vary.notes) continue;
+            for (std::size_t vi = 0; vi < g.voices.size(); ++vi) {
+                const Voice& v = g.voices[vi];
+                if (v.type == VoiceType::Chord || kindIn(s, SlotKind::Notes, gi, static_cast<int>(vi)) == GenKind::Clocked) continue;
+                const std::vector<int> P = priorityOrder(hash(v.pitchSeed, {"notes"}), L);
+                int left = k;
+                for (auto it = P.rbegin(); it != P.rend() && left > 0; ++it, --left) st.mut.pitch[v.id][*it] = hash(seed, {v.id, *it});
+            }
+        }
     }
     return st;
 }
@@ -915,13 +971,20 @@ void Replay::advance() {
             st.irama[g.id] = gong || states_.empty() || was == states_.back().irama.end() ? clampi(g.irama, 0, 5) : was->second;
             if (st.irama[g.id] > 0) st.step[g.id] = iramaStep(st.song, g, st.irama[g.id]);
         }
+        const std::int64_t bt = barTicks(st.song);
+        // A restart inside this bar re-anchors the group there, after whatever the bar line did.
+        auto restarted = [&](const Group& g) {
+            if (g.restart < b * bt || g.restart >= (b + 1) * bt) return;
+            const std::int64_t at = st.anchor[g.id];
+            st.stepsBefore[g.id] += ceilDiv(g.restart - at, stepTicksIn(st, g));
+            st.anchor[g.id] = g.restart;
+        };
         if (states_.empty()) {
-            for (const Group& g : st.song.groups) st.anchor[g.id] = 0, st.stepsBefore[g.id] = 0;
+            for (const Group& g : st.song.groups) st.anchor[g.id] = 0, st.stepsBefore[g.id] = 0, restarted(g);
             st.harmonyAnchor = 0;
             return;
         }
         const State& prev = states_.back();
-        const std::int64_t bt = barTicks(st.song);
         for (const Group& g : st.song.groups) {
             const Group* p = groupById(prev.song, g.id);
             const bool moved = !p || p->steps != g.steps || p->beatDivision != g.beatDivision || p->offset != g.offset ||
@@ -930,6 +993,7 @@ void Replay::advance() {
             // §16.3: the steps of the stretch that ends here, at its own step, join the count before the anchor.
             const std::int64_t before = prev.stepsBefore.count(g.id) ? prev.stepsBefore.at(g.id) : 0;
             st.stepsBefore[g.id] = moved && p ? before + ceilDiv(b * bt - prev.anchor.at(g.id), stepTicksIn(prev, *p)) : before;
+            restarted(g);
         }
         const bool moved = prev.song.harmony.changesEvery != st.song.harmony.changesEvery || prev.song.harmony.length != st.song.harmony.length;
         st.harmonyAnchor = moved ? b * bt : prev.harmonyAnchor;

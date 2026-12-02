@@ -90,9 +90,12 @@ void neutralLive(Song& s) {
     s.accent = 50, s.gatePercent = 100;
     s.octaveLow = -1, s.octaveHigh = 2;
     s.fill = 0;
+    s.harmony.hold = -1;
+    s.vary = Song::LiveVary();
     for (Group& g : s.groups) {
         g.density = 8, g.probability = 100, g.ratchet = 0;
         g.fillNow = false, g.mute = false;
+        g.restart = -1;
         g.soloMember = 0;
         g.overrides.range = g.overrides.wander = g.overrides.accent = g.overrides.gatePercent = std::nullopt;
         for (Voice& v : g.voices) {
@@ -177,6 +180,7 @@ void sanitize(Song& s) {
     s.beatUnit = s.beatUnit <= 2 ? 2 : s.beatUnit <= 4 ? 4 : s.beatUnit <= 8 ? 8 : 16;
     s.phraseLength = clamp(s.phraseLength, 1, 16);
     s.root = clamp(s.root, 0, 11);
+    s.vary.depth = clamp(s.vary.depth, 0, 16);
     s.scale = clamp(s.scale, 0, static_cast<int>(kScales.size()) - 1);
     s.range = clamp(s.range, 1, 16);
     s.wander = clamp(s.wander, 1, 16);
@@ -222,6 +226,7 @@ void sanitize(Song& s) {
         g.tihaiLength = clamp(g.tihaiLength, 1, 16);
         g.tihaiGap = clamp(g.tihaiGap, 0, 8);
         g.tihaiNow = clamp(g.tihaiNow, 0, 1);
+        g.restart = std::max<std::int64_t>(-1, g.restart);
         g.overlap = clampEnum(g.overlap, 1);
         clampOverrides(g.overrides);
         g.slot = clamp(g.slot, -1, kGroupSlots);

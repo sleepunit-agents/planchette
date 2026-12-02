@@ -37,3 +37,15 @@ option(HOCKET_PLUGIN "Build the JUCE plugin (VST3, AU, Standalone)" OFF)
 if(HOCKET_PLUGIN)
   add_subdirectory(plugin)
 endif()
+
+# The VCV Rack bridge (rack/): the Core's clock, chain and voice routing, with no Rack in it, so it's tested here.
+# The modules themselves build with the Rack SDK's Makefile (rack/Makefile).
+add_library(planchette_rack_bridge rack/bridge/chain.cpp rack/bridge/runner.cpp)
+target_include_directories(planchette_rack_bridge PUBLIC rack/bridge)
+target_link_libraries(planchette_rack_bridge PUBLIC planchette_engine)
+add_executable(planchette_rack_tests rack/tests/bridge.cpp)
+target_link_libraries(planchette_rack_tests PRIVATE planchette_rack_bridge)
+add_test(NAME rack-bridge COMMAND planchette_rack_tests)
+add_executable(planchette_swell_tests rack/tests/swell.cpp)
+target_include_directories(planchette_swell_tests PRIVATE rack/bridge)
+add_test(NAME rack-swell COMMAND planchette_swell_tests)

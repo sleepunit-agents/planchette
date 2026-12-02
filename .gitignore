@@ -6,3 +6,9 @@ build-plugin/
 __pycache__/
 
 !tests/golden/*.mid
+build-*/
+rack/build/
+rack/dist/
+rack/plugin.dll
+rack/plugin.so
+rack/plugin.dylib
