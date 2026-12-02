@@ -622,6 +622,7 @@ public:
     std::pair<int, bool> chordAt(std::int64_t tick) {
         const std::int64_t bar = std::max<std::int64_t>(0, barOf(tick));
         const State& st = state(bar);
+        if (st.song.harmony.hold >= 0) return {st.song.harmony.hold % 12, false};
         auto it = progressions_.find(bar);
         if (it == progressions_.end()) {
             Progression p;

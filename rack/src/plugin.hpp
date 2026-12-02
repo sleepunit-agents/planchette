@@ -62,6 +62,7 @@ struct RhythmModule : Base {
     Handoff<bridge::GroupFrame> frame;
     std::atomic<std::uint64_t> id{0}, rhythmSeed{0}, dealSeed{0};
     std::atomic<std::uint32_t> rerolls{0}, redeals{0};
+    std::atomic<std::uint32_t> resets{0};    // Reset pulses, not yet seen by the Core
     std::atomic<int> members{0}, owner{-1};  // for its lights
     virtual void describe(bridge::GroupDesc& d) = 0;
 };
@@ -81,6 +82,12 @@ Base* family(Module* m);
 // A knob plus its CV (VCV spec, CV conventions): ±5 V covers the knob's range, the sum clamps, a stepped control rounds.
 float knobCv(Module* m, int param, int input, float lo, float hi);
 int knobCvInt(Module* m, int param, int input, int lo, int hi);
+
+// A right-click choice from a list of values, kept as the value (so a patch keeps its meaning if the list grows).
+void addValueMenu(Menu* menu, const std::string& name, const std::vector<int>& values, const std::vector<std::string>& labels,
+                  std::atomic<int>* target);
+void jsonSetInt(json_t* root, const char* key, int v);
+void jsonGetInt(json_t* root, const char* key, std::atomic<int>& v, int lo, int hi);
 
 // A trigger out: 10 V for 1 ms each time a count moves.
 struct TrigOut {
@@ -126,6 +133,6 @@ struct Strip : widget::TransparentWidget {
     void draw(const DrawArgs& args) override;
 };
 
-Strip* addStrip(ModuleWidget* w, Base* module, float widthMm, float y = 11.f);
+Strip* addStrip(ModuleWidget* w, Base* module, float widthMm, float y = 9.2f);
 
 }  // namespace planchette

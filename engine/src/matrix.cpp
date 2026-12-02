@@ -915,13 +915,20 @@ void Replay::advance() {
             st.irama[g.id] = gong || states_.empty() || was == states_.back().irama.end() ? clampi(g.irama, 0, 5) : was->second;
             if (st.irama[g.id] > 0) st.step[g.id] = iramaStep(st.song, g, st.irama[g.id]);
         }
+        const std::int64_t bt = barTicks(st.song);
+        // A restart inside this bar re-anchors the group there, after whatever the bar line did.
+        auto restarted = [&](const Group& g) {
+            if (g.restart < b * bt || g.restart >= (b + 1) * bt) return;
+            const std::int64_t at = st.anchor[g.id];
+            st.stepsBefore[g.id] += ceilDiv(g.restart - at, stepTicksIn(st, g));
+            st.anchor[g.id] = g.restart;
+        };
         if (states_.empty()) {
-            for (const Group& g : st.song.groups) st.anchor[g.id] = 0, st.stepsBefore[g.id] = 0;
+            for (const Group& g : st.song.groups) st.anchor[g.id] = 0, st.stepsBefore[g.id] = 0, restarted(g);
             st.harmonyAnchor = 0;
             return;
         }
         const State& prev = states_.back();
-        const std::int64_t bt = barTicks(st.song);
         for (const Group& g : st.song.groups) {
             const Group* p = groupById(prev.song, g.id);
             const bool moved = !p || p->steps != g.steps || p->beatDivision != g.beatDivision || p->offset != g.offset ||
@@ -930,6 +937,7 @@ void Replay::advance() {
             // §16.3: the steps of the stretch that ends here, at its own step, join the count before the anchor.
             const std::int64_t before = prev.stepsBefore.count(g.id) ? prev.stepsBefore.at(g.id) : 0;
             st.stepsBefore[g.id] = moved && p ? before + ceilDiv(b * bt - prev.anchor.at(g.id), stepTicksIn(prev, *p)) : before;
+            restarted(g);
         }
         const bool moved = prev.song.harmony.changesEvery != st.song.harmony.changesEvery || prev.song.harmony.length != st.song.harmony.length;
         st.harmonyAnchor = moved ? b * bt : prev.harmonyAnchor;

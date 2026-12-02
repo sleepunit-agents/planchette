@@ -81,6 +81,8 @@ public:
     bool running() const { return running_; }
     const hocket::Song* currentSong() const;
     void noteGenerated() { ++songFrame_.generated; }
+    // How many times the count has gone back to bar 0 (a Reset), so the Core can drop what was tied to the old count.
+    std::uint32_t rewinds() const { return rewinds_; }
 
     // For tests: every event the Player hands back, as it hands it back.
     std::function<void(const hocket::Event&)> onEvent;
@@ -91,10 +93,12 @@ private:
     void boundaries(std::int64_t from, std::int64_t to);
     void allOff();
     void remap();
+    void adopt(Built b);
     std::size_t firstVoice(std::size_t group) const;
 
     TickClock clock_;
     std::unique_ptr<hocket::Player> player_;
+    std::unique_ptr<hocket::View> view_;  // the playing song as the engine reads it: slots and accents
     Built built_;                     // what the Player is playing
     std::unique_ptr<Built> pending_;  // waiting for the bar line
     std::string key_, pendingKey_;    // their gridKeys
@@ -109,10 +113,12 @@ private:
     SongFrame songFrame_;
     std::vector<std::array<int, kMaxPolyChannels>> polyNotes_;  // per voice: the note each poly channel holds, −1 free
     std::vector<int> monoNote_;                                 // per voice: the sounding note, −1 none
+    std::vector<std::int64_t> monoOff_;                         // per voice: the tick its last note ended
     std::vector<std::int64_t> groupStep_;                       // per group: the last step count seen
     std::int64_t last_ = 0;
     bool running_ = false;
     bool freeze_ = false;
+    std::uint32_t rewinds_ = 0;
 };
 
 }  // namespace bridge

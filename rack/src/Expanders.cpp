@@ -29,13 +29,34 @@ struct Harmony : HarmonyModule {
         configInput(RANGE_CV, "Range CV");
         configInput(WANDER_CV, "Wander CV");
         configInput(REROLL_IN, "Reroll the progression");
-        configInput(ROOT_IN, "Root in (not yet wired)");
+        configInput(ROOT_IN, "Root in (V/Oct: holds the chord root while patched)");
         configOutput(CHANGE_OUT, "Chord change");
         configOutput(ROOT_OUT, "Chord root (V/Oct)");
         configOutput(PASS_OUT, "Pass (the progression starts over)");
     }
 
+    // The key the Core read last, for quantizing Root in (read on the Core's thread, used on ours).
+    std::atomic<int> keyRoot{9}, keyScale{1};
+
+    // Root in, as a note on the song's scale: the nearest scale note to the input (ties go down).
+    static int quantize(float volts, int root, int scale) {
+        const int note = static_cast<int>(std::lround(volts * 12.f)) + 60;
+        const std::uint16_t mask = hocket::kScales[static_cast<std::size_t>(clamp(scale, 0, 34))].mask;
+        auto in = [&](int n) { return (mask >> (((n - root) % 12 + 12) % 12)) & 1; };
+        for (int d = 0; d <= 6; ++d) {
+            if (in(note - d)) return note - d;
+            if (in(note + d)) return note + d;
+        }
+        return note;
+    }
+
     void describe(bridge::CoreDesc& c) override {
+        keyRoot = c.root;
+        keyScale = c.scale;
+        if (inputs[ROOT_IN].isConnected()) {
+            const int n = quantize(inputs[ROOT_IN].getVoltage(), c.root, c.scale);
+            c.hold = ((n % 12) + 12) % 12;
+        }
         c.changesEvery = knobCvInt(this, CHANGES, CHANGES_CV, 0, 4);
         c.harmonyLength = knobCvInt(this, LENGTH, LENGTH_CV, 1, 16);
         c.harmonyRange = knobCvInt(this, RANGE, RANGE_CV, 1, 16);
@@ -48,7 +69,11 @@ struct Harmony : HarmonyModule {
         const bool on = linked(args.frame);
         const bridge::SongFrame f = on ? frame.read() : bridge::SongFrame();
         outputs[CHANGE_OUT].setVoltage(changeOut.process(f.changes, args.sampleTime));
-        outputs[ROOT_OUT].setVoltage(f.chordRoot);
+        // With Root in patched: that input, quantized to the scale, in its own octave.
+        if (on && inputs[ROOT_IN].isConnected())
+            outputs[ROOT_OUT].setVoltage(static_cast<float>(quantize(inputs[ROOT_IN].getVoltage(), keyRoot, keyScale) - 60) / 12.f);
+        else
+            outputs[ROOT_OUT].setVoltage(f.chordRoot);
         outputs[PASS_OUT].setVoltage(passOut.process(f.passes, args.sampleTime));
     }
 };

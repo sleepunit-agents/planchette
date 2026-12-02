@@ -2,6 +2,7 @@
 // the engine off the clock, and hands each module what its jacks carry.
 #include <cinttypes>
 #include <cstdio>
+#include <map>
 #include <set>
 
 #include "plugin.hpp"
@@ -76,6 +77,9 @@ struct Core : Base {
     dsp::BooleanTrigger generateButton;
     std::uint32_t generates = 0;
     int countdown = 0;
+    // Rhythm Resets: each group's restart tick, by group id. Dropped when the count goes back to bar 0.
+    std::map<std::uint64_t, std::int64_t> restarts;
+    std::uint32_t rewinds = 0;
 
     // The chain as walked this sample.
     std::vector<HarmonyModule*> harmonies;
@@ -223,6 +227,10 @@ struct Core : Base {
             reseed = false;
         }
         bridge::assignIds(d);
+        for (bridge::GroupDesc& g : d.groups) {
+            const auto it = restarts.find(g.id);
+            if (it != restarts.end()) g.restart = it->second;
+        }
 
         // What was asked for since the last read: Generate, and each module's rerolls.
         bool generated = false;
@@ -336,6 +344,18 @@ struct Core : Base {
             ++generates;
             countdown = 0;
         }
+        // A Rhythm's Reset: its steps start over from the next tick the Core plays (on the 20-tick grid every step
+        // length shares), heard at once.
+        if (runner.rewinds() != rewinds) {
+            rewinds = runner.rewinds();
+            restarts.clear();
+            countdown = 0;
+        }
+        for (RhythmModule* r : rhythms)
+            if (r->resets.exchange(0) && r->id.load()) {
+                restarts[r->id.load()] = (runner.tick() + 19) / 20 * 20;
+                countdown = 0;
+            }
         // The knobs, the chain and any rerolls: read every 64 samples, and at once when something changed.
         if (--countdown <= 0) {
             countdown = 64;
@@ -502,7 +522,7 @@ struct CoreWidget : ModuleWidget {
             [=](size_t i) { m->ppqn = ppqns[i]; }));
         std::vector<std::string> beats, bars, octaves, changes = {"1/4 bar", "1/2 bar", "1 bar", "2 bars", "4 bars"}, counts;
         for (int i = 1; i <= 16; ++i) beats.push_back(std::to_string(i)), bars.push_back(std::to_string(i));
-        for (int i = -3; i <= 3; ++i) octaves.push_back((i > 0 ? "+" : "") + std::to_string(i));
+        for (int i = -1; i <= 2; ++i) octaves.push_back((i > 0 ? "+" : "") + std::to_string(i));
         for (int i = 1; i <= 16; ++i) counts.push_back(std::to_string(i));
         menu->addChild(createIndexSubmenuItem(
             "Bar length (beats)", beats, [=]() -> size_t { return static_cast<size_t>(m->saved.barLength - 1); },
@@ -511,11 +531,11 @@ struct CoreWidget : ModuleWidget {
             "Phrase length (bars)", bars, [=]() -> size_t { return static_cast<size_t>(m->saved.phraseLength - 1); },
             [=](size_t i) { m->saved.phraseLength = static_cast<int>(i) + 1; }));
         menu->addChild(createIndexSubmenuItem(
-            "Octave low", octaves, [=]() -> size_t { return static_cast<size_t>(m->saved.octaveLow + 3); },
-            [=](size_t i) { m->saved.octaveLow = static_cast<int>(i) - 3; }));
+            "Octave low", octaves, [=]() -> size_t { return static_cast<size_t>(clamp(m->saved.octaveLow, -1, 2) + 1); },
+            [=](size_t i) { m->saved.octaveLow = static_cast<int>(i) - 1; }));
         menu->addChild(createIndexSubmenuItem(
-            "Octave high", octaves, [=]() -> size_t { return static_cast<size_t>(m->saved.octaveHigh + 3); },
-            [=](size_t i) { m->saved.octaveHigh = static_cast<int>(i) - 3; }));
+            "Octave high", octaves, [=]() -> size_t { return static_cast<size_t>(clamp(m->saved.octaveHigh, -1, 2) + 1); },
+            [=](size_t i) { m->saved.octaveHigh = static_cast<int>(i) - 1; }));
         menu->addChild(createSubmenuItem("Harmony (with no Harmony expander)", "", [=](Menu* sub) {
             sub->addChild(createIndexSubmenuItem(
                 "Changes every", changes, [=]() -> size_t { return static_cast<size_t>(m->saved.changesEvery); },

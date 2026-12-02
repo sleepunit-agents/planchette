@@ -287,7 +287,127 @@ static void chainChangesShapeWhilePlaying() {
     CHECK(!got.empty());
 }
 
+// Harmony's Root in: every change plays the held root, and the Chord root output says so. Live: heard at once.
+static void rootInHoldsTheChord() {
+    ChainDesc c = defaultChain();
+    c.core.hold = 2;  // D, in A minor
+    const Built b = buildSong(c);
+    for (std::int64_t t = 0; t < barTicks(b.song) * 16; t += 480) CHECK(chordRootAt(b.song, t) == 2);
+    CHECK(gridKey(c) == gridKey(defaultChain()));
+    Runner r;
+    r.setChain(defaultChain());
+    drive(r, 120.0, 24, 48000.0, 0.0, 2.0);
+    r.setChain(c);
+    drive(r, 120.0, 24, 48000.0, 2.0, 0.3);
+    CHECK(r.song().chordRootPc == 2);
+    CHECK(r.currentSong()->harmony.hold == 2);
+}
+
+// Rhythm's Reset: from the restart on, the group plays its pattern from its first step, as it did from bar 0.
+static void resetRestartsTheGroup() {
+    ChainDesc c = defaultChain();
+    const Built plain = buildSong(c);
+    const std::int64_t bt = barTicks(plain.song), R = 2 * bt + 720;  // a 1/16 three steps into bar 2
+    c.groups[0].restart = R;
+    const Built moved = buildSong(c);
+    CHECK(gridKey(c) == gridKey(defaultChain()));
+    auto starts = [](const Song& s, std::uint64_t a, std::uint64_t b, std::int64_t from, std::int64_t to, std::int64_t shift) {
+        std::vector<std::int64_t> out;
+        for (const Note& n : notes(s, from, to))
+            if (n.voice == a || n.voice == b) out.push_back(n.start - shift);
+        std::sort(out.begin(), out.end());
+        out.erase(std::unique(out.begin(), out.end()), out.end());
+        return out;
+    };
+    const std::uint64_t a = c.groups[0].voices[0].id, v2 = c.groups[0].voices[1].id;
+    const auto want = starts(plain.song, a, v2, 0, bt, 0), got = starts(moved.song, a, v2, R, R + bt, R);
+    CHECK(!want.empty());
+    CHECK(got == want);
+    // Before the restart nothing moves.
+    CHECK(starts(plain.song, a, v2, 0, 2 * bt, 0) == starts(moved.song, a, v2, 0, 2 * bt, 0));
+}
+
+// Accent fires on the hits the engine accents, whatever the generator: an accented hit plays at accent velocity.
+static void accentsFollowEveryGenerator() {
+    for (const char* gen : {"", "metric", "euclid", "register"}) {
+        ChainDesc c = defaultChain();
+        c.groups[0].generator = gen;
+        c.groups[0].direction = 2;  // Pendulum, so a slot isn't its step
+        Runner r;
+        r.setChain(c);
+        std::vector<std::int64_t> accented;
+        const std::uint64_t first = c.groups[0].voices[0].id;
+        (void)first;
+        r.onEvent = [&](const Event& e) {
+            if (e.kind == Event::On && (e.channel == 1 || e.channel == 2) && e.velocity == 113) accented.push_back(e.tick);
+        };
+        drive(r, 120.0, 24, 48000.0, 0.0, 8.0);
+        std::sort(accented.begin(), accented.end());
+        accented.erase(std::unique(accented.begin(), accented.end()), accented.end());
+        CHECK(r.groups()[0].accents == accented.size());
+        if (r.groups()[0].accents != accented.size())
+            std::fprintf(stderr, "  generator '%s': %u accents, want %zu\n", gen, r.groups()[0].accents, accented.size());
+        CHECK(r.groups()[0].cycles >= 1);
+    }
+}
+
+// The menus: grid settings wait for the bar line, the voice overrides are live, and each reaches the song.
+static void menusReachTheSong() {
+    ChainDesc c = defaultChain();
+    c.groups[0].direction = 1;
+    c.groups[0].jitter = 20;
+    c.groups[0].overlap = 1;
+    c.groups[0].repeats = 3;
+    c.groups[0].ramp = -50;
+    c.groups[0].fillEvery = 2;
+    c.groups[0].fillBars = 2;
+    VoiceDesc& v = c.groups[0].voices[0];
+    v.notes = "pink";
+    v.notesParams = {{"dice", 3}, {"loop", 1}};
+    v.tie = true;
+    const Built b = buildSong(c);
+    const Group& g = b.song.groups[0];
+    CHECK(g.direction == Direction::Backward);
+    CHECK(g.jitter == 20 && g.overlap == Overlap::Cut && g.repeats == 3 && g.ramp == -50);
+    CHECK(g.fillEvery == 2 && g.fillBars == 2);
+    CHECK(g.voices[0].notesGen.use == "pink" && g.voices[0].notesGen.params.at("pink").at("dice") == 3);
+    CHECK(g.voices[0].tie);
+    CHECK(gridKey(c) != gridKey(defaultChain()));
+    ChainDesc live = defaultChain();
+    live.groups[1].voices[0].accent = 90;
+    live.groups[1].voices[0].gatePercent = 150;
+    live.groups[1].voices[0].octaveLow = -1;
+    live.groups[1].voices[0].octaveHigh = 1;
+    CHECK(gridKey(live) == gridKey(defaultChain()));
+    const Built lb = buildSong(live);
+    CHECK(lb.song.groups[1].voices[0].overrides.accent == 90);
+    CHECK(lb.song.groups[1].voices[0].overrides.octaveHigh == 1);
+    // Timed fills: the last 2 bars of every 2 phrases (8 bars) light Fill.
+    Runner r;
+    r.setChain(c);
+    bool lit = false, unlit = false;
+    const double sr = 48000.0, period = sr * 60.0 / (120.0 * 24);
+    for (std::int64_t n = 0; n < static_cast<std::int64_t>(18.0 * sr); ++n) {
+        const bool pulse = std::floor(static_cast<double>(n) / period) > std::floor(static_cast<double>(n - 1) / period);
+        r.step(pulse, false, true, static_cast<float>(sr));
+        const std::int64_t bar = r.tick() / barTicks(b.song);
+        if (n % 64) continue;
+        const bool want = bar % 8 >= 6;
+        if (r.groups()[0].fill > 0.f) {
+            lit = true;
+            CHECK(want);
+        } else {
+            unlit = true;
+        }
+    }
+    CHECK(lit && unlit);
+}
+
 int main() {
+    rootInHoldsTheChord();
+    resetRestartsTheGroup();
+    accentsFollowEveryGenerator();
+    menusReachTheSong();
     chainChangesShapeWhilePlaying();
     chainIsTheDefaultSong();
     clockPlaysTheEngine();

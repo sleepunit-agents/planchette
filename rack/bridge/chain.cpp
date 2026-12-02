@@ -72,6 +72,7 @@ Built buildSong(const ChainDesc& chain) {
     s.harmony.length = c.harmonyLength;
     s.harmony.range = c.harmonyRange;
     s.harmony.wander = c.harmonyWander;
+    s.harmony.hold = c.hold >= 0 ? c.hold % 12 : -1;
 
     int channel = 0;
     for (std::size_t gi = 0; gi < chain.groups.size(); ++gi) {
@@ -91,6 +92,14 @@ Built buildSong(const ChainDesc& chain) {
         g.fillAmount = gd.fillAmount;
         g.fillNow = gd.fillNow;
         g.mute = gd.mute;
+        g.direction = static_cast<Direction>(std::clamp(gd.direction, 0, 2));
+        g.jitter = gd.jitter;
+        g.overlap = gd.overlap ? Overlap::Cut : Overlap::Ring;
+        g.repeats = gd.repeats;
+        g.ramp = gd.ramp;
+        g.fillEvery = gd.fillEvery;
+        g.fillBars = gd.fillBars;
+        g.restart = gd.restart;
         // Pools only narrow: a Rhythm's Range is at most the Core's, and fully right is all of it.
         if (gd.range < 16) g.overrides.range = std::min(gd.range, c.range);
         if (!gd.generator.empty()) {
@@ -115,6 +124,17 @@ Built buildSong(const ChainDesc& chain) {
             v.articulation = static_cast<Articulation>(std::clamp(vd.articulation, 0, 3));
             if (vd.range < 16) v.overrides.range = std::min(vd.range, groupRange);
             if (vd.wander > 0) v.overrides.wander = vd.wander;
+            if (!vd.poly) {
+                v.tie = vd.tie;
+                if (!vd.notes.empty()) {
+                    v.notesGen.use = vd.notes;
+                    v.notesGen.params[vd.notes] = vd.notesParams;
+                }
+            }
+            if (vd.accent >= 0) v.overrides.accent = vd.accent;
+            if (vd.gatePercent >= 0) v.overrides.gatePercent = vd.gatePercent;
+            if (vd.octaveLow != kInherit) v.overrides.octaveLow = vd.octaveLow;
+            if (vd.octaveHigh != kInherit) v.overrides.octaveHigh = vd.octaveHigh;
             g.voices.push_back(v);
             b.owner[static_cast<std::size_t>(channel - 1)] = {static_cast<int>(gi), static_cast<int>(vi)};
         }
@@ -134,17 +154,20 @@ std::string gridKey(const ChainDesc& chain) {
                   c.barLength, c.phraseLength, c.changesEvery, c.harmonyLength, c.harmonyRange, c.harmonyWander);
     k += buf;
     for (const GroupDesc& g : chain.groups) {
-        std::snprintf(buf, sizeof buf, "G%llx %llx %llx|%d %d %d %d %d|%s", static_cast<unsigned long long>(g.id),
-                      static_cast<unsigned long long>(g.rhythmSeed), static_cast<unsigned long long>(g.dealSeed), g.steps,
-                      g.offset, g.division, g.swing, g.fillAmount, g.generator.c_str());
+        std::snprintf(buf, sizeof buf, "G%llx %llx %llx|%d %d %d %d %d|%d %d %d %d %d %d %d|%s",
+                      static_cast<unsigned long long>(g.id), static_cast<unsigned long long>(g.rhythmSeed),
+                      static_cast<unsigned long long>(g.dealSeed), g.steps, g.offset, g.division, g.swing, g.fillAmount,
+                      g.direction, g.jitter, g.overlap, g.repeats, g.ramp, g.fillEvery, g.fillBars, g.generator.c_str());
         k += buf;
         for (const auto& [key, value] : g.genParams) k += " " + key + "=" + std::to_string(value);
         k += ";";
         for (const VoiceDesc& v : g.voices) {
-            std::snprintf(buf, sizeof buf, "V%llx %llx|%d %d %d|%d %d %d;", static_cast<unsigned long long>(v.id),
+            std::snprintf(buf, sizeof buf, "V%llx %llx|%d %d %d|%d %d %d|%d %s", static_cast<unsigned long long>(v.id),
                           static_cast<unsigned long long>(v.pitchSeed), v.poly, v.bass, v.octave, v.chordSize, v.voicing,
-                          v.articulation);
+                          v.articulation, v.tie, v.notes.c_str());
             k += buf;
+            for (const auto& [key, value] : v.notesParams) k += " " + key + "=" + std::to_string(value);
+            k += ";";
         }
     }
     return k;

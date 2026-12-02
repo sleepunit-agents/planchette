@@ -143,6 +143,9 @@ struct Group {
     int fillAmount = 8;     // 1–16
     bool fillNow = false;
     bool mute = false;
+    // A restart (a live input, the Rack Rhythm's Reset): from this tick on, the group's steps count from 0 again, as
+    // if its clock had moved there. −1: none. Only the last one is kept.
+    std::int64_t restart = -1;
     bool lockRhythm = false, lockDeal = false;  // Generate leaves these seeds alone (§2.2)
     GenSlot rhythmGen;  // the Rhythm slot (§16.1); default Random
     Overrides overrides;  // range, wander, accent, gatePercent
@@ -157,6 +160,9 @@ struct Harmony {
     int range = 5;         // 1–16
     int wander = 8;        // 1–16
     bool locked = false;   // Generate keeps the progression
+    // A held chord root (a live input, the Rack Harmony's Root in): a pitch class 0–11 every change plays instead of
+    // the progression's. −1: the progression.
+    int hold = -1;
     // §4.8 Push: each change arrives on a source group's hit near it. Off with no source (0), or a source that isn't
     // live; then nothing is drawn.
     struct Push {

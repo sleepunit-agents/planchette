@@ -100,6 +100,10 @@ struct Mono : VoiceModule {
     dsp::SchmittTrigger rerollTrig;
     TrigOut trigOut;
     std::atomic<float> turnLevel{0.f};
+    // The menu. Notes: 0 Wander, 1 1/f, 2 Register, 3 Pedal, with 1/f's Dice and Loop (0 Riff, 1 Run) and Register's
+    // Length, Lock and Bits. Tie (§4.3). Overrides, −1 (octaves: kInherit) for the group's or the song's.
+    std::atomic<int> notes{0}, dice{4}, loop{0}, regLength{16}, regLock{12}, regBits{8};
+    std::atomic<int> tie{0}, accent{-1}, gatePercent{-1}, octaveLow{bridge::kInherit}, octaveHigh{bridge::kInherit};
 
     Kind kind() const override { return Kind::Mono; }
 
@@ -136,6 +140,23 @@ struct Mono : VoiceModule {
         v.range = knobCvInt(this, RANGE, RANGE_CV, 1, 16);
         v.wander = knobCvInt(this, WANDER, WANDER_CV, 0, 16);
         v.mute = params[MUTE].getValue() > 0.5f || inputs[MUTE_IN].getVoltage() >= 1.f;
+        v.notesParams.clear();
+        switch (notes.load()) {
+            case 1: v.notes = "pink", v.notesParams = {{"dice", dice}, {"loop", loop}}; break;
+            case 2: v.notes = "register", v.notesParams = {{"length", regLength}, {"lock", regLock}, {"bits", regBits}}; break;
+            case 3: v.notes = "pedal"; break;
+            default: v.notes.clear(); break;
+        }
+        v.tie = tie.load() != 0;
+        v.accent = accent;
+        v.gatePercent = gatePercent;
+        v.octaveLow = octaveLow;
+        v.octaveHigh = octaveHigh;
+    }
+
+    void onReset() override {
+        notes = 0, dice = 4, loop = 0, regLength = 16, regLock = 12, regBits = 8;
+        tie = 0, accent = -1, gatePercent = -1, octaveLow = bridge::kInherit, octaveHigh = bridge::kInherit;
     }
 
     void process(const ProcessArgs& args) override {
@@ -152,11 +173,72 @@ struct Mono : VoiceModule {
         turnLevel.store(f.turn > 0.f ? 1.f : 0.f, std::memory_order_relaxed);
     }
 
-    json_t* dataToJson() override { return voiceJson(this); }
-    void dataFromJson(json_t* root) override { voiceFromJson(this, root); }
+    json_t* dataToJson() override {
+        json_t* root = voiceJson(this);
+        jsonSetInt(root, "notes", notes);
+        jsonSetInt(root, "dice", dice);
+        jsonSetInt(root, "loop", loop);
+        jsonSetInt(root, "registerLength", regLength);
+        jsonSetInt(root, "registerLock", regLock);
+        jsonSetInt(root, "registerBits", regBits);
+        jsonSetInt(root, "tie", tie);
+        jsonSetInt(root, "accent", accent);
+        jsonSetInt(root, "gatePercent", gatePercent);
+        jsonSetInt(root, "octaveLow", octaveLow);
+        jsonSetInt(root, "octaveHigh", octaveHigh);
+        return root;
+    }
+    void dataFromJson(json_t* root) override {
+        voiceFromJson(this, root);
+        jsonGetInt(root, "notes", notes, 0, 3);
+        jsonGetInt(root, "dice", dice, 1, 6);
+        jsonGetInt(root, "loop", loop, 0, 1);
+        jsonGetInt(root, "registerLength", regLength, 2, 16);
+        jsonGetInt(root, "registerLock", regLock, 0, 17);
+        jsonGetInt(root, "registerBits", regBits, 1, 8);
+        jsonGetInt(root, "tie", tie, 0, 1);
+        jsonGetInt(root, "accent", accent, -1, 100);
+        jsonGetInt(root, "gatePercent", gatePercent, -1, 200);
+        jsonGetInt(root, "octaveLow", octaveLow, bridge::kInherit, 2);
+        jsonGetInt(root, "octaveHigh", octaveHigh, bridge::kInherit, 2);
+    }
 };
 
 struct MonoWidget : ModuleWidget {
+    void appendContextMenu(Menu* menu) override {
+        Mono* m = getModule<Mono>();
+        if (!m) return;
+        menu->addChild(new MenuSeparator);
+        addValueMenu(menu, "Notes", {0, 1, 2, 3}, {"Wander", "1/f Wander", "Register", "Pedal (from the tonic)"}, &m->notes);
+        const int n = m->notes.load();
+        if (n == 1) {
+            std::vector<int> d = {1, 2, 3, 4, 5, 6};
+            addValueMenu(menu, "1/f dice", d, {"1", "2", "3", "4", "5", "6"}, &m->dice);
+            addValueMenu(menu, "1/f loop", {0, 1}, {"Riff (each pass the same)", "Run (never repeats)"}, &m->loop);
+        } else if (n == 2) {
+            std::vector<int> len, lock, bits;
+            std::vector<std::string> lenN, lockN, bitsN;
+            for (int i = 2; i <= 16; ++i) len.push_back(i), lenN.push_back(std::to_string(i));
+            for (int i = 0; i <= 17; ++i)
+                lock.push_back(i), lockN.push_back(i == 0 ? "0 (random)" : i == 16 ? "16 (locked)" : i == 17 ? "17 (inverted)" : std::to_string(i));
+            for (int i = 1; i <= 8; ++i) bits.push_back(i), bitsN.push_back(std::to_string(i));
+            addValueMenu(menu, "Register length", len, lenN, &m->regLength);
+            addValueMenu(menu, "Register lock", lock, lockN, &m->regLock);
+            addValueMenu(menu, "Register bits", bits, bitsN, &m->regBits);
+        }
+        menu->addChild(createBoolMenuItem(
+            "Tie (repeated legato notes join)", "", [=]() { return m->tie.load() != 0; }, [=](bool on) { m->tie = on ? 1 : 0; }));
+        menu->addChild(new MenuSeparator);
+        menu->addChild(createMenuLabel("Overrides"));
+        addValueMenu(menu, "Accent", {-1, 0, 25, 50, 75, 100}, {"Song's", "0", "25", "50", "75", "100"}, &m->accent);
+        addValueMenu(menu, "Gate %", {-1, 25, 50, 75, 100, 125, 150, 200}, {"Song's", "25%", "50%", "75%", "100%", "125%", "150%", "200%"},
+                     &m->gatePercent);
+        const std::vector<int> oct = {bridge::kInherit, -1, 0, 1, 2};
+        const std::vector<std::string> octN = {"Song's", "-1", "0", "+1", "+2"};
+        addValueMenu(menu, "Octave low", oct, octN, &m->octaveLow);
+        addValueMenu(menu, "Octave high", oct, octN, &m->octaveHigh);
+    }
+
     explicit MonoWidget(Mono* module) {
         setModule(module);
         setPanel(createPanel(asset::plugin(pluginInstance, "res/Mono.svg")));

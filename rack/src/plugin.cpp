@@ -35,6 +35,26 @@ int knobCvInt(Module* m, int param, int input, int lo, int hi) {
     return static_cast<int>(std::lround(knobCv(m, param, input, static_cast<float>(lo), static_cast<float>(hi))));
 }
 
+void addValueMenu(Menu* menu, const std::string& name, const std::vector<int>& values, const std::vector<std::string>& labels,
+                  std::atomic<int>* target) {
+    menu->addChild(createIndexSubmenuItem(
+        name, labels,
+        [=]() -> size_t {
+            const int v = target->load();
+            for (size_t i = 0; i < values.size(); ++i)
+                if (values[i] == v) return i;
+            return 0;
+        },
+        [=](size_t i) { target->store(values[i]); }));
+}
+
+void jsonSetInt(json_t* root, const char* key, int v) { json_object_set_new(root, key, json_integer(v)); }
+
+void jsonGetInt(json_t* root, const char* key, std::atomic<int>& v, int lo, int hi) {
+    json_t* j = json_object_get(root, key);
+    if (j && json_is_integer(j)) v = clamp(static_cast<int>(json_integer_value(j)), lo, hi);
+}
+
 NVGcolor groupColour(int index) {
     static const NVGcolor palette[] = {nvgRGB(0x43, 0xB7, 0xA6), nvgRGB(0xE3, 0xA2, 0x3B), nvgRGB(0xA5, 0x92, 0xF2),
                                        nvgRGB(0xE5, 0x7A, 0x62), nvgRGB(0x5B, 0x9B, 0xE0), nvgRGB(0x8B, 0xC3, 0x4A),

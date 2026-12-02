@@ -45,8 +45,10 @@ struct Rhythm : RhythmModule {
     enum LightId { LIGHTS_LEN };
 
     std::atomic<int> generator{0};  // index into faces()
+    // The menu (§4.4, §4.6): Direction, Step jitter %, Overlap, Repeats, Ramp %, Fill every (phrases), Fill bars.
+    std::atomic<int> direction{0}, jitter{0}, overlap{0}, repeats{2}, ramp{0}, fillEvery{0}, fillBars{1};
     dsp::BooleanTrigger rerollButton, redealButton;
-    dsp::SchmittTrigger rerollTrig, redealTrig;
+    dsp::SchmittTrigger rerollTrig, redealTrig, resetTrig;
     TrigOut hitOut, accentOut, cycleOut;
 
     Kind kind() const override { return Kind::Rhythm; }
@@ -90,7 +92,7 @@ struct Rhythm : RhythmModule {
         configInput(REDEAL_IN, "Reroll deal");
         configInput(FILL_IN, "Fill (gate)");
         configInput(MUTE_IN, "Mute (gate)");
-        configInput(RESET_IN, "Reset (not yet wired)");
+        configInput(RESET_IN, "Reset (the group starts its steps over)");
         configOutput(HIT_OUT, "Hit");
         configOutput(ACCENT_OUT, "Accent");
         configOutput(GATE_OUT, "Gate");
@@ -111,6 +113,13 @@ struct Rhythm : RhythmModule {
         g.fillAmount = knobCvInt(this, FILL_AMOUNT, FILL_AMOUNT_CV, 1, 16);
         g.fillNow = params[FILL_NOW].getValue() > 0.5f || inputs[FILL_IN].getVoltage() >= 1.f;
         g.mute = params[MUTE].getValue() > 0.5f || inputs[MUTE_IN].getVoltage() >= 1.f;
+        g.direction = direction;
+        g.jitter = jitter;
+        g.overlap = overlap;
+        g.repeats = repeats;
+        g.ramp = ramp;
+        g.fillEvery = fillEvery;
+        g.fillBars = fillBars;
         const int f = clamp(generator.load(), 0, 3);
         const GenFace& face = faces()[static_cast<std::size_t>(f)];
         g.generator = face.name;
@@ -126,6 +135,7 @@ struct Rhythm : RhythmModule {
             ++rerolls;
         if (redealButton.process(params[REDEAL].getValue() > 0.f) | redealTrig.process(inputs[REDEAL_IN].getVoltage(), 0.1f, 1.f))
             ++redeals;
+        if (resetTrig.process(inputs[RESET_IN].getVoltage(), 0.1f, 1.f)) ++resets;
         const bool on = linked(args.frame);
         const bridge::GroupFrame f = on ? frame.read() : bridge::GroupFrame();
         outputs[HIT_OUT].setVoltage(hitOut.process(f.hits, args.sampleTime));
@@ -146,6 +156,13 @@ struct Rhythm : RhythmModule {
         std::snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(dealSeed.load()));
         json_object_set_new(root, "dealSeed", json_string(b));
         json_object_set_new(root, "generator", json_string(faces()[static_cast<std::size_t>(clamp(generator.load(), 0, 3))].label));
+        jsonSetInt(root, "direction", direction);
+        jsonSetInt(root, "jitter", jitter);
+        jsonSetInt(root, "overlap", overlap);
+        jsonSetInt(root, "repeats", repeats);
+        jsonSetInt(root, "ramp", ramp);
+        jsonSetInt(root, "fillEvery", fillEvery);
+        jsonSetInt(root, "fillBars", fillBars);
         return root;
     }
 
@@ -160,6 +177,18 @@ struct Rhythm : RhythmModule {
         if (json_t* g = json_object_get(root, "generator"))
             for (std::size_t i = 0; i < faces().size(); ++i)
                 if (json_is_string(g) && std::string(json_string_value(g)) == faces()[i].label) generator = static_cast<int>(i);
+        jsonGetInt(root, "direction", direction, 0, 2);
+        jsonGetInt(root, "jitter", jitter, 0, 100);
+        jsonGetInt(root, "overlap", overlap, 0, 1);
+        jsonGetInt(root, "repeats", repeats, 2, 4);
+        jsonGetInt(root, "ramp", ramp, -100, 100);
+        jsonGetInt(root, "fillEvery", fillEvery, 0, 16);
+        jsonGetInt(root, "fillBars", fillBars, 1, 16);
+    }
+
+    void onReset() override {
+        generator = 0;
+        direction = 0, jitter = 0, overlap = 0, repeats = 2, ramp = 0, fillEvery = 0, fillBars = 1;
     }
 };
 
@@ -351,6 +380,23 @@ struct RhythmWidget : ModuleWidget {
         menu->addChild(createIndexSubmenuItem(
             "Generator", names, [=]() -> size_t { return static_cast<size_t>(m->generator.load()); },
             [=](size_t i) { m->generator = static_cast<int>(i); }));
+        addValueMenu(menu, "Direction", {0, 1, 2}, {"Forward", "Backward", "Pendulum"}, &m->direction);
+        addValueMenu(menu, "Step jitter", {0, 5, 10, 20, 30, 50, 75, 100}, {"Off", "5%", "10%", "20%", "30%", "50%", "75%", "100%"},
+                     &m->jitter);
+        addValueMenu(menu, "Overlap", {0, 1}, {"Ring (notes ring on)", "Cut (a hit ends the last)"}, &m->overlap);
+        menu->addChild(new MenuSeparator);
+        menu->addChild(createMenuLabel("Ratchets"));
+        addValueMenu(menu, "Repeats", {2, 3, 4}, {"2", "3", "4"}, &m->repeats);
+        addValueMenu(menu, "Ramp", {-100, -75, -50, -25, 0, 25, 50, 75, 100},
+                     {"-100%", "-75%", "-50%", "-25%", "Flat", "+25%", "+50%", "+75%", "+100%"}, &m->ramp);
+        menu->addChild(new MenuSeparator);
+        menu->addChild(createMenuLabel("Timed fills"));
+        std::vector<int> every, bars;
+        std::vector<std::string> everyNames, barNames;
+        for (int i = 0; i <= 16; ++i) every.push_back(i), everyNames.push_back(i ? std::to_string(i) + (i == 1 ? " phrase" : " phrases") : "Off");
+        for (int i = 1; i <= 16; ++i) bars.push_back(i), barNames.push_back(std::to_string(i) + (i == 1 ? " bar" : " bars"));
+        addValueMenu(menu, "Fill every", every, everyNames, &m->fillEvery);
+        addValueMenu(menu, "Fill bars (the last of each)", bars, barNames, &m->fillBars);
     }
 };
 

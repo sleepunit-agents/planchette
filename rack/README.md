@@ -40,13 +40,35 @@ cp dist/*.vcvplugin "$LOCALAPPDATA/Rack2/plugins-win-x64/"
 
 Rack unpacks it on its next start.
 
+## Right-click menus
+
+- **Core:** Clock PPQN, bar and phrase length, Octave low/high, the harmony's settings for when there's no Harmony
+  expander, and copy/paste/new master seed.
+- **Rhythm:** Generator, Direction, Step jitter, Overlap (Ring or Cut), ratchet Repeats and Ramp, and timed fills
+  (Fill every N phrases, for the last Fill bars of each).
+- **Mono:** Notes (Wander, 1/f Wander with its dice and Riff/Run, Register with Length/Lock/Bits, Pedal), Tie, and
+  overrides for Accent, Gate % and Octave low/high.
+
+## Engine hooks
+
+Two live inputs the plugin doesn't have, added to the engine as fields that are off by default (the golden renders
+don't move):
+
+- `Harmony::hold`: a pitch class every chord change plays instead of the progression's. Harmony's Root in sets it,
+  quantized to the scale, while a cable is plugged in; the Chord root output then carries the quantized input.
+- `Group::restart`: a tick from which the group's steps count from 0 again. Rhythm's Reset sets it to the next tick the
+  Core plays; a Reset on the Core (back to bar 0) clears every restart.
+
+## Outputs
+
+Accent and Cycle read the engine's own `View` of the playing song, so they match what plays for every generator and
+direction, through re-anchors. Slide is high from a note that starts before or as the last one ends (a legato gate)
+until it ends. Rhythm's Fill includes timed fills.
+
 ## Not yet
 
-- Harmony's Root in and Rhythm's Reset jacks are on the panels but not wired: the engine has no hook for either yet.
-- Rhythm's menu (Direction, Step jitter, Overlap, Repeats, Ramp, Fill every / bars) and Mono's
-  (notes generator, Tie, Slide, overrides) aren't there yet; only Rhythm's Generator choice is.
-- Slide is a guess from the notes (high while a new note starts before the last has ended), not read from the engine.
-- Accent and Cycle read Random's accents and the step count; other generators' accents may differ.
+- Mono's Slide menu item: the engine has Tie but no separate slide, so there's nothing for it to switch.
+- Rhythm's Density from voices: Mono's Density knob was taken off in favour of Weight.
 - Up to 16 voices a chain (the engine routes each voice on its own MIDI channel).
 - The default song's AAAB turnaround is a change-matrix row, which stays in the plugin: a chain built like the default
   song plays it without that row.

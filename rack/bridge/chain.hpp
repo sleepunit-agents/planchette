@@ -25,7 +25,11 @@ struct CoreDesc {
     // The harmony: from the Harmony expander's knobs, or the Core's saved settings when there is none.
     int changesEvery = 2, harmonyLength = 4, harmonyRange = 8, harmonyWander = 8;
     bool fill = false;
+    // Harmony's Root in, quantized to the scale: the chord root every change plays (−1: the progression). Live.
+    int hold = -1;
 };
+
+constexpr int kInherit = -99;
 
 struct VoiceDesc {
     std::uint64_t id = 0, pitchSeed = 0;  // 0: not given one yet (assignIds)
@@ -36,6 +40,13 @@ struct VoiceDesc {
     int wander = 0;   // 0: inherit
     bool mute = false;
     int chordSize = 4, voicing = 1, articulation = 0;  // Poly
+    // Mono's menu. The Notes generator ("" Wander, "pink" 1/f, "register", "pedal") and its parameters by the
+    // engine's keys; Tie; and the overrides (live): Accent and Gate % (−1 inherit), Octave Low/High (kInherit).
+    std::string notes;
+    std::map<std::string, int> notesParams;
+    bool tie = false;
+    int accent = -1, gatePercent = -1;
+    int octaveLow = kInherit, octaveHigh = kInherit;
 };
 
 struct GroupDesc {
@@ -46,6 +57,11 @@ struct GroupDesc {
     bool fillNow = false, mute = false;
     std::string generator;                // "" (Random), "metric", "register", "euclid"
     std::map<std::string, int> genParams;  // the chosen generator's knobs, by the engine's keys
+    // The menu: Direction (0 Forward, 1 Backward, 2 Pendulum), Step jitter %, Overlap (0 Ring, 1 Cut), Repeats,
+    // Ramp %, Fill every (phrases, 0 off), Fill bars.
+    int direction = 0, jitter = 0, overlap = 0, repeats = 2, ramp = 0, fillEvery = 0, fillBars = 1;
+    // Reset: the tick its steps start over from (−1 none). Live.
+    std::int64_t restart = -1;
     std::vector<VoiceDesc> voices;
 };
 

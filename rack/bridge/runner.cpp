@@ -18,13 +18,15 @@ std::string fullKey(const ChainDesc& chain) {
     const CoreDesc& c = chain.core;
     k += "|L" + std::to_string(c.range) + "," + std::to_string(c.wander) + "," + std::to_string(c.accent) + "," +
          std::to_string(c.gatePercent) + "," + std::to_string(c.octaveLow) + "," + std::to_string(c.octaveHigh) + "," +
-         std::to_string(c.fill);
+         std::to_string(c.fill) + "," + std::to_string(c.hold);
     for (const GroupDesc& g : chain.groups) {
         k += "|g" + std::to_string(g.density) + "," + std::to_string(g.probability) + "," + std::to_string(g.ratchet) +
-             "," + std::to_string(g.fillNow) + "," + std::to_string(g.mute) + "," + std::to_string(g.range);
+             "," + std::to_string(g.fillNow) + "," + std::to_string(g.mute) + "," + std::to_string(g.range) + "," +
+             std::to_string(g.restart);
         for (const VoiceDesc& v : g.voices)
             k += "|v" + std::to_string(v.density) + "," + std::to_string(v.weight) + "," + std::to_string(v.mute) + "," +
-                 std::to_string(v.range) + "," + std::to_string(v.wander);
+                 std::to_string(v.range) + "," + std::to_string(v.wander) + "," + std::to_string(v.accent) + "," +
+                 std::to_string(v.gatePercent) + "," + std::to_string(v.octaveLow) + "," + std::to_string(v.octaveHigh);
     }
     return k;
 }
@@ -102,7 +104,7 @@ void Runner::setChain(const ChainDesc& chain) {
     if (!player_) {
         player_ = std::make_unique<Player>(b.song);
         player_->setFreeze(freeze_);
-        built_ = std::move(b);
+        adopt(std::move(b));
         key_ = key;
         remap();
         return;
@@ -113,11 +115,16 @@ void Runner::setChain(const ChainDesc& chain) {
         pending_.reset();
         const std::int64_t bt = barTicks(built_.song);
         player_->take(Player::ready(b.song, last_ / bt, player_->holdFrom()), true);
-        built_ = std::move(b);
+        adopt(std::move(b));
         return;
     }
     pending_ = std::make_unique<Built>(std::move(b));
     pendingKey_ = key;
+}
+
+void Runner::adopt(Built b) {
+    built_ = std::move(b);
+    view_ = std::make_unique<View>(built_.song);
 }
 
 void Runner::remap() {
@@ -146,6 +153,7 @@ void Runner::remap() {
     for (GroupFrame& g : groupFrames_) g.active = true;
     polyNotes_.assign(n, {-1, -1, -1, -1, -1, -1});
     monoNote_.assign(n, -1);
+    monoOff_.assign(n, -1);
     groupStep_.assign(built_.song.groups.size(), -1);
     groupHitTick_.assign(built_.song.groups.size(), -1);
 }
@@ -180,6 +188,7 @@ void Runner::step(bool pulse, bool reset, bool run, float sampleRate) {
         std::fill(groupStep_.begin(), groupStep_.end(), -1);
         std::fill(groupHitTick_.begin(), groupHitTick_.end(), -1);
         songFrame_.bar = -1;
+        ++rewinds_;
         lastChange_ = -1;
         lastQuantum_ = -1;
     }
@@ -202,7 +211,7 @@ void Runner::play(std::int64_t from, std::int64_t to) {
                 for (const Event& e : player_->allOff(line)) handle(e);
             }
             player_->take(Player::ready(pending_->song, line / bt, player_->holdFrom()), false);
-            built_ = std::move(*pending_);
+            adopt(std::move(*pending_));
             lastQuantum_ = -1;
             pending_.reset();
             key_ = pendingKey_;
@@ -243,7 +252,8 @@ void Runner::handle(const Event& e) {
                 if (n >= 0) low = std::min(low, n);
             if (low < 128) f.bottom = volts(low);
         } else {
-            f.slide = monoNote_[idx] >= 0 ? 10.f : 0.f;  // a note that starts before the last one ended: a tie
+            // Slide: legato, a note that starts before the last one has ended or right as it ends (§4.3's full gates).
+            f.slide = monoNote_[idx] >= 0 || monoOff_[idx] == e.tick ? 10.f : 0.f;
             monoNote_[idx] = e.note;
             f.voct[0] = v;
             f.gate[0] = 10.f;
@@ -258,9 +268,14 @@ void Runner::handle(const Event& e) {
         if (groupHitTick_[gi] != e.tick) {
             groupHitTick_[gi] = e.tick;
             ++g.hits;
-            const Group& grp = built_.song.groups[gi];
-            const std::int64_t step = std::max<std::int64_t>(0, groupStep_[gi]);
-            if (accentAt(grp.rhythmSeed, slotAt(step, grp.steps, grp.direction, grp.offset))) ++g.accents;
+            // The engine's own reading of the step: its slot through every re-anchor, and that slot's accent.
+            const std::vector<Lane> lanes = view_->lanes(e.tick);
+            if (gi < lanes.size()) {
+                const Lane& lane = lanes[gi];
+                const int slot = lane.playing;
+                if (slot >= 0 && slot < static_cast<int>(lane.cells.size()) && lane.cells[static_cast<std::size_t>(slot)].accent)
+                    ++g.accents;
+            }
             if (poly) g.line = f.bottom;
         }
     } else {
@@ -273,6 +288,7 @@ void Runner::handle(const Event& e) {
                 }
         } else if (monoNote_[idx] == e.note) {
             monoNote_[idx] = -1;
+            monoOff_[idx] = e.tick;
             f.gate[0] = 0.f;
             f.slide = 0.f;
         }
@@ -299,16 +315,23 @@ void Runner::boundaries(std::int64_t from, std::int64_t to) {
     if (at / 20 == lastQuantum_) return;
     lastQuantum_ = at / 20;
     const Song& s = built_.song;
+    const std::int64_t bar = at / barTicks(s);
+    std::vector<Lane> lanes;
     for (std::size_t gi = 0; gi < s.groups.size(); ++gi) {
+        const Group& g = s.groups[gi];
         // The last step that has begun: stepCount names the first step at or after a tick.
         const std::int64_t step = stepCount(s, gi, to) - 1;
         if (step != groupStep_[gi] && step >= 0) {
             groupStep_[gi] = step;
-            if (step % std::max(1, s.groups[gi].steps) == 0) ++groupFrames_[gi].cycles;
+            // A pass through Steps starts where the step plays the slot the first step of a pass plays.
+            if (lanes.empty()) lanes = view_->lanes(at);
+            if (gi < lanes.size() && lanes[gi].playing == slotAt(0, g.steps, g.direction, g.offset)) ++groupFrames_[gi].cycles;
         }
-        groupFrames_[gi].fill = (s.groups[gi].fillNow || s.fill) ? 10.f : 0.f;
+        // §4.6: a fill is Fill now, the song's Fill, or the last Fill bars of every Fill every phrases.
+        const std::int64_t P = static_cast<std::int64_t>(std::clamp(g.fillEvery, 0, 16)) * std::max(1, s.phraseLength);
+        const bool timed = P > 0 && ((bar % P) + P) % P >= P - std::min<std::int64_t>(std::clamp(g.fillBars, 1, 16), P);
+        groupFrames_[gi].fill = (g.fillNow || s.fill || timed) ? 10.f : 0.f;
     }
-    const std::int64_t bar = at / barTicks(s);
     if (bar != songFrame_.bar) {
         songFrame_.bar = bar;
         ++songFrame_.bars;
