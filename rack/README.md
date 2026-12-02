@@ -43,7 +43,7 @@ Rack unpacks it on its next start.
 ## Not yet
 
 - Harmony's Root in and Rhythm's Reset jacks are on the panels but not wired: the engine has no hook for either yet.
-- Rhythm's menu (Direction, Step jitter, Overlap, Repeats, Ramp, Fill every / bars, Density from voices) and Mono's
+- Rhythm's menu (Direction, Step jitter, Overlap, Repeats, Ramp, Fill every / bars) and Mono's
   (notes generator, Tie, Slide, overrides) aren't there yet; only Rhythm's Generator choice is.
 - Slide is a guess from the notes (high while a new note starts before the last has ended), not read from the engine.
 - Accent and Cycle read Random's accents and the step count; other generators' accents may differ.

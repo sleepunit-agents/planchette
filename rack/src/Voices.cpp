@@ -89,6 +89,8 @@ void addStatusLights(ModuleWidget* w, Labels* l, VoiceModule* module, std::atomi
 // ---- Mono ---------------------------------------------------------------------------------------------------
 
 struct Mono : VoiceModule {
+    // DENSITY and DENSITY_CV are gone from the panel (Weight shares the group's hits); their slots stay so a saved
+    // patch's cables still land on the right jacks.
     enum ParamId { TYPE, OCTAVE, WEIGHT, DENSITY, RANGE, WANDER, REROLL, MUTE, PARAMS_LEN };
     enum InputId { OCTAVE_CV, WEIGHT_CV, DENSITY_CV, RANGE_CV, WANDER_CV, REROLL_IN, MUTE_IN, INPUTS_LEN };
     enum OutputId { VOCT_OUT, GATE_OUT, TRIG_OUT, VELOCITY_OUT, TURN_OUT, SLIDE_OUT, OUTPUTS_LEN };
@@ -106,14 +108,14 @@ struct Mono : VoiceModule {
         configSwitch(TYPE, 0.f, 1.f, 0.f, "Type", {"Lead", "Bass"});
         configParam(OCTAVE, -3.f, 3.f, 1.f, "Octave")->snapEnabled = true;
         configParam(WEIGHT, 0.f, 16.f, 8.f, "Weight (its share of the group's hits)")->snapEnabled = true;
-        configParam(DENSITY, 0.f, 16.f, 8.f, "Density (read under Density from voices)")->snapEnabled = true;
+        configParam(DENSITY, 0.f, 16.f, 8.f, "Unused")->snapEnabled = true;
         configParam(RANGE, 1.f, 16.f, 16.f, "Range (fully right: all of the group's)")->snapEnabled = true;
         configParam(WANDER, 0.f, 16.f, 0.f, "Wander (fully left: inherit)")->snapEnabled = true;
         configButton(REROLL, "Reroll pitch");
         configSwitch(MUTE, 0.f, 1.f, 0.f, "Mute", {"Off", "On"});
         configInput(OCTAVE_CV, "Octave CV (1 V an octave)");
         configInput(WEIGHT_CV, "Weight CV");
-        configInput(DENSITY_CV, "Density CV");
+        configInput(DENSITY_CV, "Unused");
         configInput(RANGE_CV, "Range CV");
         configInput(WANDER_CV, "Wander CV");
         configInput(REROLL_IN, "Reroll pitch");
@@ -131,7 +133,6 @@ struct Mono : VoiceModule {
         v.bass = params[TYPE].getValue() > 0.5f;
         v.octave = octaveCv(this, OCTAVE, OCTAVE_CV);
         v.weight = knobCvInt(this, WEIGHT, WEIGHT_CV, 0, 16);
-        v.density = knobCvInt(this, DENSITY, DENSITY_CV, 0, 16);
         v.range = knobCvInt(this, RANGE, RANGE_CV, 1, 16);
         v.wander = knobCvInt(this, WANDER, WANDER_CV, 0, 16);
         v.mute = params[MUTE].getValue() > 0.5f || inputs[MUTE_IN].getVoltage() >= 1.f;
@@ -182,16 +183,13 @@ struct MonoWidget : ModuleWidget {
             addInput(createInputCentered<PJ301MPort>(mm2px(Vec(x, y + 9.5f)), module, cv[i]));
             l->add(x, y - 5.4f, name[i], 5.5f);
         }
+        addParam(createParamCentered<VCVButton>(mm2px(Vec(cx[0], 77.f)), module, Mono::REROLL));
+        addParam(createParamCentered<VCVLatch>(mm2px(Vec(cx[1], 77.f)), module, Mono::MUTE));
+        l->add(cx[0], 72.f, "REROLL", 5.f);
+        l->add(cx[1], 72.f, "MUTE", 5.f);
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(cx[0], 86.f)), module, Mono::REROLL_IN));
+        addInput(createInputCentered<PJ301MPort>(mm2px(Vec(cx[1], 86.f)), module, Mono::MUTE_IN));
         const float bx[3] = {5.6f, 15.24f, 24.9f};
-        addParam(createParamCentered<Trimpot>(mm2px(Vec(bx[0], 76.f)), module, Mono::DENSITY));
-        addParam(createParamCentered<VCVButton>(mm2px(Vec(bx[1], 76.f)), module, Mono::REROLL));
-        addParam(createParamCentered<VCVLatch>(mm2px(Vec(bx[2], 76.f)), module, Mono::MUTE));
-        const char* bName[3] = {"DENSITY", "REROLL", "MUTE"};
-        const int in[3] = {Mono::DENSITY_CV, Mono::REROLL_IN, Mono::MUTE_IN};
-        for (int i = 0; i < 3; ++i) {
-            l->add(bx[i], 71.f, bName[i], 5.f);
-            addInput(createInputCentered<PJ301MPort>(mm2px(Vec(bx[i], 85.f)), module, in[i]));
-        }
         const char* oName[6] = {"V/OCT", "GATE", "TRIG", "VEL", "TURN", "SLIDE"};
         for (int i = 0; i < 6; ++i) {
             const float x = bx[i % 3], y = i < 3 ? 102.f : 115.f;
