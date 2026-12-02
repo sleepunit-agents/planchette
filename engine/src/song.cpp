@@ -91,6 +91,7 @@ void neutralLive(Song& s) {
     s.octaveLow = -1, s.octaveHigh = 2;
     s.fill = 0;
     s.harmony.hold = -1;
+    s.vary = Song::LiveVary();
     for (Group& g : s.groups) {
         g.density = 8, g.probability = 100, g.ratchet = 0;
         g.fillNow = false, g.mute = false;
@@ -179,6 +180,7 @@ void sanitize(Song& s) {
     s.beatUnit = s.beatUnit <= 2 ? 2 : s.beatUnit <= 4 ? 4 : s.beatUnit <= 8 ? 8 : 16;
     s.phraseLength = clamp(s.phraseLength, 1, 16);
     s.root = clamp(s.root, 0, 11);
+    s.vary.depth = clamp(s.vary.depth, 0, 16);
     s.scale = clamp(s.scale, 0, static_cast<int>(kScales.size()) - 1);
     s.range = clamp(s.range, 1, 16);
     s.wander = clamp(s.wander, 1, 16);

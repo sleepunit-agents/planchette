@@ -15,7 +15,7 @@
   "modules": [
     {"slug": "Core", "name": "Core", "description": "The song: seeds, key and clock. Starts a chain of touching modules.", "tags": ["Sequencer", "Random", "Clock modulator"]},
     {"slug": "Harmony", "name": "Harmony", "description": "Core expander, on its left: the progression on knobs and jacks.", "tags": ["Expander", "Sequencer"]},
-    {"slug": "SongOuts", "name": "Song outs", "description": "Core expander, on its left: bar, phrase, tonic, generated, fill.", "tags": ["Expander", "Utility"]},
+    {"slug": "SongOuts", "name": "Song", "description": "Core expander, on its left: the letter playing, a Vary that comes back, and the song's outputs.", "tags": ["Expander", "Sequencer"]},
     {"slug": "Rhythm", "name": "Rhythm", "description": "One group: its rhythm, dealt as a hocket to the voices on its right.", "tags": ["Sequencer", "Random"]},
     {"slug": "Mono", "name": "Mono", "description": "One Lead or Bass voice of its group's hocket.", "tags": ["Sequencer"]},
     {"slug": "Poly", "name": "Poly", "description": "One Chord voice: the song's harmony on a polyphonic cable.", "tags": ["Sequencer", "Polyphonic"]}

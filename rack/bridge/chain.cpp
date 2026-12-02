@@ -73,6 +73,17 @@ Built buildSong(const ChainDesc& chain) {
     s.harmony.range = c.harmonyRange;
     s.harmony.wander = c.harmonyWander;
     s.harmony.hold = c.hold >= 0 ? c.hold % 12 : -1;
+    b.letter = std::clamp(c.letter, 0, kLetters - 1);
+    // A letter: A's seeds rolled with the letter's salt, as the form's letters are (§18.1).
+    auto roll = [&](std::uint64_t seed) { return b.letter ? hash(seed, {"form", static_cast<std::uint64_t>(b.letter)}) : seed; };
+    if (c.letterHarmony) s.harmony.seed = roll(s.harmony.seed);
+    if (c.varyDepth > 0 && (c.varyNotes || c.varyRhythm)) {
+        s.vary.seed = hash(c.masterSeed, {"vary", c.varyCount});
+        s.vary.depth = std::clamp(c.varyDepth, 1, 16);
+        s.vary.notes = c.varyNotes;
+        s.vary.rhythm = c.varyRhythm;
+        b.varied = true;
+    }
 
     int channel = 0;
     for (std::size_t gi = 0; gi < chain.groups.size(); ++gi) {
@@ -80,8 +91,8 @@ Built buildSong(const ChainDesc& chain) {
         Group g;
         g.id = gd.id;
         g.name = std::string(1, static_cast<char>('A' + gi % 26));
-        g.rhythmSeed = gd.rhythmSeed;
-        g.dealSeed = gd.dealSeed;
+        g.rhythmSeed = c.letterRhythm ? roll(gd.rhythmSeed) : gd.rhythmSeed;
+        g.dealSeed = c.letterDeal ? roll(gd.dealSeed) : gd.dealSeed;
         g.density = gd.density;
         g.steps = gd.steps;
         g.offset = gd.offset;
@@ -118,7 +129,7 @@ Built buildSong(const ChainDesc& chain) {
             v.weight = vd.weight;
             v.density = vd.density;
             v.mute = vd.mute;
-            v.pitchSeed = vd.pitchSeed;
+            v.pitchSeed = c.letterNotes ? roll(vd.pitchSeed) : vd.pitchSeed;
             v.chordSize = vd.chordSize;
             v.voicing = vd.voicing;
             v.articulation = static_cast<Articulation>(std::clamp(vd.articulation, 0, 3));
@@ -144,26 +155,31 @@ Built buildSong(const ChainDesc& chain) {
     return b;
 }
 
-std::string gridKey(const ChainDesc& chain) {
+std::string gridKey(const ChainDesc& chain, bool seeds) {
     const CoreDesc& c = chain.core;
+    auto seed = [&](std::uint64_t x) { return static_cast<unsigned long long>(seeds ? x : 0); };
     std::string k;
     char buf[256];
     std::snprintf(buf, sizeof buf, "%llx %llx %llx|%d %d %d %d %d %d|%d %d %d %d;",
-                  static_cast<unsigned long long>(c.masterSeed), static_cast<unsigned long long>(c.generateCount),
-                  static_cast<unsigned long long>(harmonySeedOf(c)), c.root, c.scale, c.colour, c.octaveJumps,
+                  seed(c.masterSeed), seed(c.generateCount), seed(harmonySeedOf(c)), c.root, c.scale, c.colour, c.octaveJumps,
                   c.barLength, c.phraseLength, c.changesEvery, c.harmonyLength, c.harmonyRange, c.harmonyWander);
     k += buf;
+    if (seeds) {
+        std::snprintf(buf, sizeof buf, "L%d %d%d%d%d|V%d %d%d %llx;", c.letter, c.letterNotes, c.letterRhythm, c.letterHarmony,
+                      c.letterDeal, c.varyDepth, c.varyNotes, c.varyRhythm, static_cast<unsigned long long>(c.varyCount));
+        k += buf;
+    }
     for (const GroupDesc& g : chain.groups) {
         std::snprintf(buf, sizeof buf, "G%llx %llx %llx|%d %d %d %d %d|%d %d %d %d %d %d %d|%s",
-                      static_cast<unsigned long long>(g.id), static_cast<unsigned long long>(g.rhythmSeed),
-                      static_cast<unsigned long long>(g.dealSeed), g.steps, g.offset, g.division, g.swing, g.fillAmount,
+                      static_cast<unsigned long long>(g.id), seed(g.rhythmSeed),
+                      seed(g.dealSeed), g.steps, g.offset, g.division, g.swing, g.fillAmount,
                       g.direction, g.jitter, g.overlap, g.repeats, g.ramp, g.fillEvery, g.fillBars, g.generator.c_str());
         k += buf;
         for (const auto& [key, value] : g.genParams) k += " " + key + "=" + std::to_string(value);
         k += ";";
         for (const VoiceDesc& v : g.voices) {
             std::snprintf(buf, sizeof buf, "V%llx %llx|%d %d %d|%d %d %d|%d %s", static_cast<unsigned long long>(v.id),
-                          static_cast<unsigned long long>(v.pitchSeed), v.poly, v.bass, v.octave, v.chordSize, v.voicing,
+                          seed(v.pitchSeed), v.poly, v.bass, v.octave, v.chordSize, v.voicing,
                           v.articulation, v.tie, v.notes.c_str());
             k += buf;
             for (const auto& [key, value] : v.notesParams) k += " " + key + "=" + std::to_string(value);

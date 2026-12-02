@@ -100,26 +100,29 @@ void Runner::setChain(const ChainDesc& chain) {
     if (player_ && full == fullKeyLast_) return;
     fullKeyLast_ = full;
     Built b = buildSong(chain);
-    const std::string key = gridKey(chain);
+    const std::string key = gridKey(chain), seedless = gridKey(chain, false);
     if (!player_) {
         player_ = std::make_unique<Player>(b.song);
         player_->setFreeze(freeze_);
         adopt(std::move(b));
         key_ = key;
+        seedless_ = seedless;
         remap();
         return;
     }
-    if (key == key_) {
-        // Live values only: heard from the next step. A grid change waiting for the bar line is dropped (the chain
-        // went back to what's playing).
+    if (key == key_ || (instant_ && seedless == seedless_)) {
+        // Live values only (or, instant, new seeds on the same layout): heard from the next step. A grid change
+        // waiting for the bar line is dropped (the chain went back to what's playing, or this one replaces it).
         pending_.reset();
         const std::int64_t bt = barTicks(built_.song);
         player_->take(Player::ready(b.song, last_ / bt, player_->holdFrom()), true);
         adopt(std::move(b));
+        key_ = key;
         return;
     }
     pending_ = std::make_unique<Built>(std::move(b));
     pendingKey_ = key;
+    pendingSeedless_ = seedless;
 }
 
 void Runner::adopt(Built b) {
@@ -170,24 +173,43 @@ void Runner::allOff() {
     for (GroupFrame& g : groupFrames_) g.gate = 0.f;
 }
 
+void Runner::ahead(bool now, std::int64_t tick) {
+    if (!now) return;
+    if (tick < aheadTick_) songFrame_.bar = -1;  // a reset: back to bar 0
+    aheadTick_ = tick;
+    const Song& s = built_.song;
+    const std::int64_t bar = tick / barTicks(s);
+    if (bar != songFrame_.bar) {
+        songFrame_.bar = bar;
+        ++songFrame_.bars;
+        if (bar % std::max(1, s.phraseLength) == 0) ++songFrame_.phrases;
+    }
+}
+
 void Runner::step(bool pulse, bool reset, bool run, float sampleRate) {
     clock_.step(pulse, reset, sampleRate);
     if (!player_) return;
-    const bool now = run && clock_.started() && !clock_.stopped();
+    bool now = run && clock_.started() && !clock_.stopped();
+    ahead(now, clock_.tick());
+    // The notes, the lookahead behind: what the clock said that many samples ago.
+    const std::size_t lag = static_cast<std::size_t>(std::max(0.f, lookahead_ * sampleRate + 0.5f));
+    late_.push_back({now, clock_.tick()});
+    if (late_.size() > lag + 1) late_.erase(late_.begin(), late_.end() - static_cast<std::ptrdiff_t>(lag + 1));
+    const Late played = late_.size() > lag ? late_.front() : Late{false, 0};
+    now = played.now;
     if (!now) {
         if (running_) allOff();
         running_ = false;
         return;
     }
     running_ = true;
-    const std::int64_t end = clock_.tick() + 1;  // everything due at or before the current tick
+    const std::int64_t end = played.tick + 1;  // everything due at or before the tick being played
     if (end < last_) {
         // A reset: back to bar 0.
         allOff();
         last_ = 0;
         std::fill(groupStep_.begin(), groupStep_.end(), -1);
         std::fill(groupHitTick_.begin(), groupHitTick_.end(), -1);
-        songFrame_.bar = -1;
         ++rewinds_;
         lastChange_ = -1;
         lastQuantum_ = -1;
@@ -215,6 +237,7 @@ void Runner::play(std::int64_t from, std::int64_t to) {
             lastQuantum_ = -1;
             pending_.reset();
             key_ = pendingKey_;
+            seedless_ = pendingSeedless_;
             if (moved) remap();
             play(line, to);
             return;
@@ -320,7 +343,7 @@ void Runner::boundaries(std::int64_t from, std::int64_t to) {
     for (std::size_t gi = 0; gi < s.groups.size(); ++gi) {
         const Group& g = s.groups[gi];
         // The last step that has begun: stepCount names the first step at or after a tick.
-        const std::int64_t step = stepCount(s, gi, to) - 1;
+        const std::int64_t step = view_->stepCount(gi, to) - 1;
         if (step != groupStep_[gi] && step >= 0) {
             groupStep_[gi] = step;
             // A pass through Steps starts where the step plays the slot the first step of a pass plays.
@@ -332,12 +355,7 @@ void Runner::boundaries(std::int64_t from, std::int64_t to) {
         const bool timed = P > 0 && ((bar % P) + P) % P >= P - std::min<std::int64_t>(std::clamp(g.fillBars, 1, 16), P);
         groupFrames_[gi].fill = (g.fillNow || s.fill || timed) ? 10.f : 0.f;
     }
-    if (bar != songFrame_.bar) {
-        songFrame_.bar = bar;
-        ++songFrame_.bars;
-        if (bar % std::max(1, s.phraseLength) == 0) ++songFrame_.phrases;
-    }
-    const int pc = chordRootAt(s, at);
+    const int pc = view_->chordRoot(at);
     const std::int64_t ct = changeTicks(s);
     const std::int64_t change = at / ct;
     if (change != lastChange_) {
@@ -351,6 +369,8 @@ void Runner::boundaries(std::int64_t from, std::int64_t to) {
     songFrame_.chordRoot = static_cast<float>(pc) / 12.f;
     songFrame_.tonic = static_cast<float>(s.root) / 12.f;
     songFrame_.fill = s.fill ? 10.f : 0.f;
+    songFrame_.letter = built_.letter;
+    songFrame_.varied = built_.varied;
 }
 
 }  // namespace bridge

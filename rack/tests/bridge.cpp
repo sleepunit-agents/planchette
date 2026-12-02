@@ -403,8 +403,154 @@ static void menusReachTheSong() {
     CHECK(lit && unlit);
 }
 
+
+// A song with nothing on its clock plays from its few still states exactly as the bar-by-bar replay would, restarts
+// and a live Vary included.
+static void stillSongsMatchTheReplay() {
+    const Built b = buildSong(defaultChain());
+    const std::int64_t bt = barTicks(b.song);
+    Song still = b.song;
+    still.groups[0].restart = 5 * bt + 360;
+    still.groups[2].restart = 9 * bt;
+    Song replayed = still;
+    Row inert;  // on, so the replay runs bar by bar, and never acts
+    inert.id = 999;
+    inert.scope = Scope::Group;
+    inert.target = replayed.groups[0].id;
+    inert.param = Param::Density;
+    inert.every = 1;
+    inert.chance = 0;
+    replayed.matrix.push_back(inert);
+    for (bool vary : {false, true}) {
+        Song a = still, z = replayed;
+        if (vary) a.vary = z.vary = Song::LiveVary{77, 5, true, true};
+        const auto want = keyed(notes(z, 0, 24 * bt));
+        CHECK(!want.empty());
+        CHECK(keyed(notes(a, 0, 24 * bt)) == want);
+    }
+}
+
+// The note-ons a runner played in [from, to), and the song's.
+using OnKey = std::tuple<std::int64_t, int, int, int>;
+static std::vector<OnKey> ons(const std::vector<Event>& es, std::int64_t from, std::int64_t to) {
+    std::vector<OnKey> out;
+    for (const Event& e : es)
+        if (e.kind == Event::On && e.tick >= from && e.tick < to) out.emplace_back(e.tick, e.channel, e.note, e.velocity);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+static std::vector<OnKey> ons(const Song& s, std::int64_t from, std::int64_t to) { return ons(events(notes(s, 0, to)), from, to); }
+
+// A letter is A with its seeds rolled again: the same B every time, A exactly again after it.
+static void lettersComeBack() {
+    ChainDesc c = defaultChain();
+    const Built a = buildSong(c);
+    const std::int64_t bt = barTicks(a.song);
+    c.core.letter = 1;
+    const Built b = buildSong(c), again = buildSong(c);
+    CHECK(ons(b.song, 0, 8 * bt) == ons(again.song, 0, 8 * bt));
+    CHECK(ons(b.song, 0, 8 * bt) != ons(a.song, 0, 8 * bt));
+    CHECK(b.song.harmony.seed == a.song.harmony.seed);  // the progression stays, unless the menu says otherwise
+    CHECK(b.letter == 1);
+    CHECK(gridKey(c) != gridKey(defaultChain()));
+    CHECK(gridKey(c, false) == gridKey(defaultChain(), false));
+    c.core.letterHarmony = true;
+    CHECK(buildSong(c).song.harmony.seed != a.song.harmony.seed);
+
+    // Playing: B from the bar line after it's asked for, then A again, note for note.
+    ChainDesc d = defaultChain();
+    Runner r;
+    r.setChain(d);
+    std::vector<Event> got;
+    r.onEvent = [&](const Event& e) { got.push_back(e); };
+    const double sr = 48000.0, bpm = 120.0;  // a bar is 2 s
+    drive(r, bpm, 24, sr, 0.0, 3.0);          // into bar 1
+    d.core.letter = 1;
+    r.setChain(d);
+    drive(r, bpm, 24, sr, 3.0, 2.0);  // bar 2 is B
+    d.core.letter = 0;
+    r.setChain(d);
+    drive(r, bpm, 24, sr, 5.0, 6.0);  // bar 3 on is A
+    CHECK(ons(got, 0, 2 * bt) == ons(a.song, 0, 2 * bt));
+    CHECK(ons(got, 2 * bt, 3 * bt) == ons(b.song, 2 * bt, 3 * bt));
+    CHECK(ons(got, 3 * bt, 5 * bt) == ons(a.song, 3 * bt, 5 * bt));
+    CHECK(r.song().letter == 0);
+}
+
+// Vary: a few slots of each line, and the line exactly again when it's off. Instant: heard from the next step.
+static void varyComesBack() {
+    ChainDesc c = defaultChain();
+    const Built a = buildSong(c);
+    const std::int64_t bt = barTicks(a.song);
+    c.core.varyDepth = 3;
+    const Built v = buildSong(c);
+    CHECK(v.varied);
+    const auto plain = ons(a.song, 0, 4 * bt), varied = ons(v.song, 0, 4 * bt);
+    CHECK(plain != varied);
+    // Notes only: the rhythm stays, so the same ticks play, on the same channels.
+    auto when = [](std::vector<OnKey> k) {
+        for (auto& x : k) std::get<2>(x) = std::get<3>(x) = 0;
+        return k;
+    };
+    CHECK(when(plain) == when(varied));
+    c.core.varyCount = 1;
+    CHECK(ons(buildSong(c).song, 0, 4 * bt) != varied);  // New: another variation
+
+    ChainDesc d = defaultChain();
+    Runner r;
+    r.setInstant(true);
+    r.setChain(d);
+    std::vector<Event> got;
+    r.onEvent = [&](const Event& e) { got.push_back(e); };
+    const double sr = 48000.0, bpm = 120.0;
+    drive(r, bpm, 24, sr, 0.0, 3.0);  // half way through bar 1
+    d.core.varyDepth = 3;
+    r.setChain(d);
+    CHECK(r.currentSong()->vary.depth == 3);  // instant: in the song at once
+    drive(r, bpm, 24, sr, 3.0, 2.0);
+    CHECK(ons(got, 2 * bt, 5 * bt / 2) == ons(v.song, 2 * bt, 5 * bt / 2));
+    d.core.varyDepth = 0;
+    r.setChain(d);
+    drive(r, bpm, 24, sr, 5.0, 3.0);
+    CHECK(ons(got, 3 * bt, 4 * bt) == ons(a.song, 3 * bt, 4 * bt));
+    // Instant only covers what plays: a change of layout still waits for the bar line.
+    d.groups[0].steps = 12;
+    r.setChain(d);
+    CHECK(r.currentSong()->groups[0].steps == 16);
+}
+
+// The lookahead: Bar fires on the clock, the bar line's notes that many samples later.
+static void barLeadsTheNotes() {
+    const ChainDesc c = defaultChain();
+    Runner r;
+    r.setLookahead(0.002f);
+    r.setChain(c);
+    const double sr = 48000.0, period = sr * 60.0 / (120.0 * 24);
+    const std::int64_t bt = barTicks(buildSong(c).song);
+    std::int64_t barAt = -1, noteAt = -1, n = 0;
+    r.onEvent = [&](const Event& e) {
+        if (noteAt < 0 && e.kind == Event::On && e.tick >= bt) noteAt = n;
+    };
+    std::uint32_t bars = 0;
+    for (; n < static_cast<std::int64_t>(3 * sr); ++n) {
+        const bool pulse = std::floor(static_cast<double>(n) / period) > std::floor(static_cast<double>(n - 1) / period);
+        r.step(pulse, false, true, static_cast<float>(sr));
+        if (r.song().bars != bars) {
+            bars = r.song().bars;
+            if (bars == 2) barAt = n;  // bar 1's line
+        }
+    }
+    CHECK(barAt > 0);
+    CHECK(noteAt - barAt == 96);
+    if (noteAt - barAt != 96) std::fprintf(stderr, "  bar at %lld, its notes at %lld\n", (long long)barAt, (long long)noteAt);
+}
+
 int main() {
     rootInHoldsTheChord();
+    stillSongsMatchTheReplay();
+    lettersComeBack();
+    varyComesBack();
+    barLeadsTheNotes();
     resetRestartsTheGroup();
     accentsFollowEveryGenerator();
     menusReachTheSong();

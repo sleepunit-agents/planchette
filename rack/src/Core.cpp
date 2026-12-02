@@ -68,6 +68,9 @@ struct Core : Base {
     bridge::Runner runner;
     bridge::CoreDesc saved;  // seeds, counters and the menu's settings; the knobs are read each time
     int ppqn = 24;
+    // Changes that only re-roll what plays (a letter, a Vary, a reroll, Generate) land at the next step, not the
+    // next bar line.
+    std::atomic<bool> instant{false};
     bool reseed = true;  // a new seed: every module in the chain takes fresh ids, in chain order
     std::atomic<bool> pasted{false};
     std::atomic<std::uint64_t> pastedSeed{0};
@@ -201,6 +204,7 @@ struct Core : Base {
         d.core.gatePercent = knobCvInt(this, GATE, GATE_CV, 1, 200);
         d.core.fill = inputs[FILL_IN].getVoltage() >= 1.f;
         if (!harmonies.empty()) harmonies[0]->describe(d.core);
+        if (!outs.empty()) outs[0]->describe(d.core);
 
         std::set<std::uint64_t> seen;
         auto unique = [&](std::uint64_t id) { return reseed || !id || !seen.insert(id).second ? std::uint64_t{0} : id; };
@@ -356,12 +360,15 @@ struct Core : Base {
                 restarts[r->id.load()] = (runner.tick() + 19) / 20 * 20;
                 countdown = 0;
             }
+        if (!outs.empty() && outs[0]->dirty.exchange(false)) countdown = 0;
         // The knobs, the chain and any rerolls: read every 64 samples, and at once when something changed.
         if (--countdown <= 0) {
             countdown = 64;
             read();
         }
         runner.setPpqn(ppqn);
+        runner.setInstant(instant);
+        runner.setLookahead(0.002f);  // inaudible, and time for a sequencer clocked by Bar to answer before the bar line
         runner.setFreeze(inputs[FREEZE_IN].getVoltage() >= 1.f);
         const bool pulse = clockTrig.process(inputs[CLOCK_IN].getVoltage(), 0.1f, 1.f);
         const bool reset = resetTrig.process(inputs[RESET_IN].getVoltage(), 0.1f, 1.f);
@@ -388,6 +395,7 @@ struct Core : Base {
         json_object_set_new(root, "harmonyLength", json_integer(saved.harmonyLength));
         json_object_set_new(root, "harmonyRange", json_integer(saved.harmonyRange));
         json_object_set_new(root, "harmonyWander", json_integer(saved.harmonyWander));
+        json_object_set_new(root, "instant", json_boolean(instant));
         return root;
     }
 
@@ -405,6 +413,8 @@ struct Core : Base {
         saved.harmonyLength = jsonInt(root, "harmonyLength", 4);
         saved.harmonyRange = jsonInt(root, "harmonyRange", 8);
         saved.harmonyWander = jsonInt(root, "harmonyWander", 8);
+        json_t* in = json_object_get(root, "instant");
+        instant = in && json_is_true(in);
         reseed = false;  // the modules keep the ids they were saved with
     }
 };
@@ -524,6 +534,9 @@ struct CoreWidget : ModuleWidget {
         for (int i = 1; i <= 16; ++i) beats.push_back(std::to_string(i)), bars.push_back(std::to_string(i));
         for (int i = -1; i <= 2; ++i) octaves.push_back((i > 0 ? "+" : "") + std::to_string(i));
         for (int i = 1; i <= 16; ++i) counts.push_back(std::to_string(i));
+        menu->addChild(createIndexSubmenuItem(
+            "Letters, Vary and rerolls land", {"At the bar line", "At the next step"},
+            [=]() -> size_t { return m->instant ? 1 : 0; }, [=](size_t i) { m->instant = i == 1; }));
         menu->addChild(createIndexSubmenuItem(
             "Bar length (beats)", beats, [=]() -> size_t { return static_cast<size_t>(m->saved.barLength - 1); },
             [=](size_t i) { m->saved.barLength = static_cast<int>(i) + 1; }));

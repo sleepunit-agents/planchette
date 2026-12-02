@@ -6,7 +6,7 @@ mockups" canvas.
 
 | Module | HP | Role |
 |---|---|---|
-| Song outs | 4 | Core expander, on its left: Bar, Phrase, Tonic, Generated, Fill |
+| Song | 10 | Core expander, on its left: the letter playing, a Vary that comes back, and the song's outputs |
 | Harmony | 8 | Core expander, on its left: the progression on knobs and jacks |
 | Core | 12 | the song: seeds, key, clock in |
 | Rhythm | 12 | one group: its rhythm, dealt to the voices on its right |
@@ -40,24 +40,48 @@ cp dist/*.vcvplugin "$LOCALAPPDATA/Rack2/plugins-win-x64/"
 
 Rack unpacks it on its next start.
 
+## Letters and Vary
+
+The change matrix and the form strip stay in the plugin; in Rack the patch makes the changes, and the Song panel gives
+it two things it can't make on its own:
+
+- **Letter** (knob, plus 1 V a letter on its CV): A is the song as the knobs set it. B…H are A with some of its seeds
+  rolled again, each with its own salt (the menu picks what a letter rolls: notes and rhythm by default, the progression
+  and the deal too). Every B is the same B, and A comes back note for note. A sequencer clocked by Bar or Phrase, into
+  Letter CV, is the form strip: one high step in four plays B on every fourth bar.
+- **Vary** (button or gate): while it's on, Depth slots of every Lead and Bass line's notes, of every group's rhythm, or
+  both, play varied; off, the line is exactly itself again. New (button or trigger) draws another variation. A gate on
+  the last bar of every phrase is the AAAB turnaround.
+
+Letters, Vary and rerolls land at the next bar line, or at the next step (the Core's menu). Bar and Phrase fire 2 ms
+ahead of the notes, so a sequencer they clock has answered before the bar line is played. Letter out carries the letter
+playing (1 V a letter), Varied is high while a Vary plays.
+
 ## Right-click menus
 
-- **Core:** Clock PPQN, bar and phrase length, Octave low/high, the harmony's settings for when there's no Harmony
+- **Core:** when letters, Vary and rerolls land (bar line or next step), Clock PPQN, bar and phrase length, Octave low/high, the harmony's settings for when there's no Harmony
   expander, and copy/paste/new master seed.
 - **Rhythm:** Generator, Direction, Step jitter, Overlap (Ring or Cut), ratchet Repeats and Ramp, and timed fills
   (Fill every N phrases, for the last Fill bars of each).
+- **Song:** what a letter rolls again (notes, rhythm, progression, deal).
 - **Mono:** Notes (Wander, 1/f Wander with its dice and Riff/Run, Register with Length/Lock/Bits, Pedal), Tie, and
   overrides for Accent, Gate % and Octave low/high.
 
 ## Engine hooks
 
-Two live inputs the plugin doesn't have, added to the engine as fields that are off by default (the golden renders
+Live inputs the plugin doesn't have, added to the engine as fields that are off by default (the golden renders
 don't move):
 
 - `Harmony::hold`: a pitch class every chord change plays instead of the progression's. Harmony's Root in sets it,
   quantized to the scale, while a cable is plugged in; the Chord root output then carries the quantized input.
 - `Group::restart`: a tick from which the group's steps count from 0 again. Rhythm's Reset sets it to the next tick the
   Core plays; a Reset on the Core (back to bar 0) clears every restart.
+- `Song::vary`: a Vary that's on while it's set, as a permanent Vary Pitch and Vary Rhythm would be, from its own seed.
+  The Song panel's Vary sets it.
+
+And one for speed: a song with nothing on its clock (no row or cord on, no irama) keeps a handful of states instead of
+replaying bar by bar from bar 0, so a long set costs no more at bar 5000 than at bar 1. The runner reads the step and
+the chord from its `View`, which keeps its replay, instead of a fresh one each time.
 
 ## Outputs
 

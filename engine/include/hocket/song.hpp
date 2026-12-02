@@ -212,6 +212,14 @@ struct Song {
     // §18.2: the colotomic clock. The gong cycle, in phrases (1–16), and its kenong strokes (1–16, at most its bars).
     int gongCycle = 4;
     int kenongs = 4;
+    // A live Vary (the Rack Song panel's Vary gate): while depth is above 0, `depth` slots of every Lead and Bass
+    // voice's notes (notes) and of every group's rhythm (rhythm) play varied, drawn from `seed`, as a permanent Vary
+    // Pitch and Vary Rhythm would have them (§7.5). Clocked generators are left alone. Off: the song as written.
+    struct LiveVary {
+        std::uint64_t seed = 0;
+        int depth = 0;  // 0–16
+        bool notes = true, rhythm = false;
+    } vary;
 };
 
 // The default song of §13, for a master seed.

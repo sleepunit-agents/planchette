@@ -2393,6 +2393,22 @@ std::vector<std::string> View::chordsByBar(std::int64_t bar, int bars) {
     return out;
 }
 
+std::int64_t View::stepCount(std::size_t group, std::int64_t tick) {
+    tick = std::max<std::int64_t>(0, tick);
+    impl_->track.forget(impl_->track.barOf(tick) - 70);
+    const Track::Span sp = impl_->track.at(impl_->track.barOf(tick));
+    if (group >= sp.song->groups.size()) return -1;
+    World& w = *sp.world;
+    return w.stepFrom(group, tick - sp.start * w.barTicks()).t;
+}
+
+int View::chordRoot(std::int64_t tick) {
+    tick = std::max<std::int64_t>(0, tick);
+    const Track::Span sp = impl_->track.at(impl_->track.barOf(tick));
+    World& w = *sp.world;
+    return w.chordRoot(tick - sp.start * w.barTicks());
+}
+
 HarmonyView View::harmony(std::int64_t tick) {
     tick = std::max<std::int64_t>(0, tick);
     const Track::Span sp = impl_->track.at(impl_->track.barOf(tick));

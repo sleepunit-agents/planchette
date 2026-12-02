@@ -27,7 +27,19 @@ struct CoreDesc {
     bool fill = false;
     // Harmony's Root in, quantized to the scale: the chord root every change plays (−1: the progression). Live.
     int hold = -1;
+    // The Song panel. The letter playing, 0 (A, the song as written) … 7 (H): each other letter is A with some of its
+    // seeds rolled again, with the letter's own salt, so A comes back exactly and every B is the same B. What a letter
+    // rolls: notes, rhythm, the progression, the deal.
+    int letter = 0;
+    bool letterNotes = true, letterRhythm = true, letterHarmony = false, letterDeal = false;
+    // The live Vary: depth slots (0 off, 1–16) of the notes, the rhythm or both, drawn from the master seed and the
+    // count of New presses, so the same count is always the same variation.
+    int varyDepth = 0;
+    bool varyNotes = true, varyRhythm = false;
+    std::uint64_t varyCount = 0;
 };
+
+constexpr int kLetters = 8;  // A … H
 
 constexpr int kInherit = -99;
 
@@ -76,6 +88,8 @@ void assignIds(ChainDesc& chain);
 
 struct Built {
     hocket::Song song;
+    int letter = 0;      // the Song panel's letter it plays
+    bool varied = false; // a Vary is on
     // Per engine channel 1…16 (index channel − 1): the group and voice it belongs to, or {-1, -1}.
     std::vector<std::pair<int, int>> owner;
 };
@@ -85,7 +99,9 @@ Built buildSong(const ChainDesc& chain);
 // Everything in the chain except its live values (§9.3: Range, Wander, Accent, Gate %, Octave Low/High, Fill,
 // Density, Probability, Ratchet, Fill now, Mute, Weight). Two chains with the same key differ only in live values:
 // the change is heard from the next step. Otherwise it waits for the next bar line.
-std::string gridKey(const ChainDesc& chain);
+// Without its seeds (`seeds` false): everything but the seeds, the letter and the Vary, so two chains with the same
+// such key differ only in what they play, not in how it's laid out (a letter, a reroll, a Vary).
+std::string gridKey(const ChainDesc& chain, bool seeds = true);
 
 // Generate and the rerolls (§2.2), on the chain: the new seeds land in the descs, for the modules to keep.
 void generate(ChainDesc& chain);

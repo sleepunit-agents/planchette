@@ -73,8 +73,11 @@ struct HarmonyModule : Base {
     virtual void describe(bridge::CoreDesc& d) = 0;
 };
 
+// The Song panel (the "SongOuts" slug, kept so older patches load): Letter, Vary, and the song's outputs.
 struct SongOutsModule : Base {
     Handoff<bridge::SongFrame> frame;
+    std::atomic<bool> dirty{false};  // its Letter or Vary moved: the Core reads the chain at once
+    virtual void describe(bridge::CoreDesc& d) = 0;
 };
 
 Base* family(Module* m);

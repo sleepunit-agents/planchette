@@ -94,6 +94,12 @@ private:
 
     State build(std::int64_t bar) const;
     void advance();
+    // A song with nothing on its clock (no row or cord on, no irama): every bar's state is bar 0's, but for the
+    // groups whose restart has come. Those few states are kept, not one per bar, so asking about bar 100000 costs
+    // what bar 1 does.
+    const State& still(std::int64_t bar);
+    bool still_ = false;
+    std::map<std::vector<bool>, State> stills_;
     // What an item does when it acts (§7.3, §17.3): `row` is a rule row, or a trigger cord as one. `h` is where its
     // rolls come from (a row's h, a cord's hc); `fixed` the seed a Fixed reroll or vary uses; `given` a cord's As
     // given delta, for a numeric destination or Root.
