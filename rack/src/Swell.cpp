@@ -253,7 +253,7 @@ struct SwellWidget : ModuleWidget {
         l->box.size = mm2px(Vec(W, 128.5f));
         addChild(l);
         l->title(W, "SWELL");
-        l->add(W / 2.f, 124.6f, "sleepunit", 6.f, kMuted, true);
+        l->footer(W);
 
         SwellDisplay* d = new SwellDisplay;
         d->module = module;

@@ -81,7 +81,7 @@ std::string divisionName(int index) {
 
 void Labels::title(float widthMm, const std::string& text) { add(widthMm / 2.f, 5.6f, text, 10.f, kInk, true); }
 
-void Labels::footer(float widthMm) { add(widthMm / 2.f, 124.6f, "planchette", 6.f, kMuted, true); }
+void Labels::footer(float widthMm) { add(widthMm / 2.f, 124.6f, "sleepunit", 6.f, kMuted, true); }
 
 void Labels::draw(const DrawArgs& args) {
     std::shared_ptr<window::Font> font = APP->window->loadFont(asset::system("res/fonts/DejaVuSans.ttf"));
