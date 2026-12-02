@@ -60,6 +60,13 @@ Letters, Vary and rerolls land at the next bar line, or at the next step (the Co
 ahead of the notes, so a sequencer they clock has answered before the bar line is played. Letter out carries the letter
 playing (1 V a letter), Varied is high while a Vary plays.
 
+## Rerolls
+
+Rhythm's **Reroll** gives the group a new rhythm, **Redeal** a new split of its hits, and **All** a new rhythm plus new
+notes for every voice in the group at once. Mono's and Poly's own Reroll changes just that voice's notes (or voicing).
+Under the Alternate and Bells deals every Lead and Bass plays the first one's tune, so that voice's Reroll is the
+group's new tune.
+
 ## Swell
 
 Very slow weather to add to a value you've already dialled in: patch it into a cutoff's CV and it drifts above and

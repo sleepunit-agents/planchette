@@ -178,11 +178,9 @@ struct SwellDisplay : widget::TransparentWidget {
         double pos = 0;
         float lo = -0.5f, hi = 0.5f;
         int nowP = 0, nextP = 0, L = 256;
-        bool dockedNow = false;
         if (module) {
             pos = module->showPos, lo = module->showLo, hi = module->showHi;
             nowP = module->showNow, nextP = module->showNext, L = std::max(1, module->length.load());
-            dockedNow = module->docked;
         }
         auto Y = [&](double v) { return static_cast<float>(bot - (v + 1) / 2 * (bot - top)); };
         // Home, and the band.
@@ -227,8 +225,8 @@ struct SwellDisplay : widget::TransparentWidget {
         nvgText(args.vg, 4.f, 6.f, swell::name(static_cast<swell::Pattern>(clamp(nowP, 0, swell::kPatterns - 1))), nullptr);
         nvgTextAlign(args.vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
         nvgFillColor(args.vg, nvgRGB(0x74, 0xB9, 0xA4));
-        const std::string right = !module ? "next WAVES" : std::string(dockedNow ? "docked · " : "") + "next " +
-                                                               swell::name(static_cast<swell::Pattern>(clamp(nextP, 0, swell::kPatterns - 1)));
+        // Only what's next: whether it's docked shows in its Bar and Reset jacks.
+        const std::string right = std::string("next ") + swell::name(static_cast<swell::Pattern>(clamp(nextP, 0, swell::kPatterns - 1)));
         nvgText(args.vg, W - 4.f, 6.f, right.c_str(), nullptr);
     }
     void draw(const DrawArgs& args) override {

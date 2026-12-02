@@ -64,6 +64,7 @@ struct RhythmModule : Base {
     Handoff<bridge::GroupFrame> frame;
     std::atomic<std::uint64_t> id{0}, rhythmSeed{0}, dealSeed{0};
     std::atomic<std::uint32_t> rerolls{0}, redeals{0};
+    std::atomic<std::uint32_t> rerollAlls{0};  // the rhythm and every voice's notes at once
     std::atomic<std::uint32_t> resets{0};    // Reset pulses, not yet seen by the Core
     std::atomic<int> members{0}, owner{-1};  // for its lights
     virtual void describe(bridge::GroupDesc& d) = 0;

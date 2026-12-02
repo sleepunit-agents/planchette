@@ -250,6 +250,11 @@ struct Core : Base {
         for (std::size_t gi = 0; gi < rhythms.size(); ++gi) {
             if (rhythms[gi]->rerolls.exchange(0)) bridge::rerollRhythm(d, gi), generated = true;
             if (rhythms[gi]->redeals.exchange(0)) bridge::rerollDeal(d, gi), generated = true;
+            if (rhythms[gi]->rerollAlls.exchange(0)) {
+                bridge::rerollRhythm(d, gi);
+                for (std::size_t vi = 0; vi < voices[gi].size(); ++vi) bridge::rerollPitch(d, gi, vi);
+                generated = true;
+            }
             for (std::size_t vi = 0; vi < voices[gi].size(); ++vi)
                 if (voices[gi][vi]->rerolls.exchange(0)) bridge::rerollPitch(d, gi, vi), generated = true;
         }

@@ -33,12 +33,14 @@ struct Rhythm : RhythmModule {
         DENSITY, STEPS, OFFSET, DIVISION, RANGE, PROBABILITY, RATCHET, SWING, FILL_AMOUNT,
         WILD, BEAT, LENGTH, LOCK, BITS, PULSES, ROTATION,
         REROLL, REDEAL, FILL_NOW, MUTE,
+        REROLL_ALL,  // after the rest, so older patches keep their values
         PARAMS_LEN
     };
     enum InputId {
         DENSITY_CV, STEPS_CV, OFFSET_CV, DIVISION_CV, RANGE_CV, PROBABILITY_CV, RATCHET_CV, SWING_CV, FILL_AMOUNT_CV,
         GEN1_CV, GEN2_CV, GEN3_CV,
         REROLL_IN, REDEAL_IN, FILL_IN, MUTE_IN, RESET_IN,
+        REROLL_ALL_IN,
         INPUTS_LEN
     };
     enum OutputId { HIT_OUT, ACCENT_OUT, GATE_OUT, LINE_OUT, CYCLE_OUT, FILL_OUT, OUTPUTS_LEN };
@@ -47,8 +49,8 @@ struct Rhythm : RhythmModule {
     std::atomic<int> generator{0};  // index into faces()
     // The menu (§4.4, §4.6): Direction, Step jitter %, Overlap, Repeats, Ramp %, Fill every (phrases), Fill bars.
     std::atomic<int> direction{0}, jitter{0}, overlap{0}, repeats{2}, ramp{0}, fillEvery{0}, fillBars{1};
-    dsp::BooleanTrigger rerollButton, redealButton;
-    dsp::SchmittTrigger rerollTrig, redealTrig, resetTrig;
+    dsp::BooleanTrigger rerollButton, redealButton, allButton;
+    dsp::SchmittTrigger rerollTrig, redealTrig, resetTrig, allTrig;
     TrigOut hitOut, accentOut, cycleOut;
 
     Kind kind() const override { return Kind::Rhythm; }
@@ -81,6 +83,7 @@ struct Rhythm : RhythmModule {
             }
         configButton(REROLL, "Reroll rhythm");
         configButton(REDEAL, "Reroll deal");
+        configButton(REROLL_ALL, "Reroll all (the rhythm, and new notes for every voice in the group)");
         configSwitch(FILL_NOW, 0.f, 1.f, 0.f, "Fill now", {"Off", "On"});
         configSwitch(MUTE, 0.f, 1.f, 0.f, "Mute", {"Off", "On"});
         const char* cvNames[] = {"Density", "Steps", "Offset", "Division", "Range", "Probability", "Ratchet", "Swing", "Fill amount"};
@@ -90,6 +93,7 @@ struct Rhythm : RhythmModule {
         configInput(GEN3_CV, "Generator knob 3 CV");
         configInput(REROLL_IN, "Reroll rhythm");
         configInput(REDEAL_IN, "Reroll deal");
+        configInput(REROLL_ALL_IN, "Reroll all (the rhythm and every voice's notes)");
         configInput(FILL_IN, "Fill (gate)");
         configInput(MUTE_IN, "Mute (gate)");
         configInput(RESET_IN, "Reset (the group starts its steps over)");
@@ -135,6 +139,8 @@ struct Rhythm : RhythmModule {
             ++rerolls;
         if (redealButton.process(params[REDEAL].getValue() > 0.f) | redealTrig.process(inputs[REDEAL_IN].getVoltage(), 0.1f, 1.f))
             ++redeals;
+        if (allButton.process(params[REROLL_ALL].getValue() > 0.f) | allTrig.process(inputs[REROLL_ALL_IN].getVoltage(), 0.1f, 1.f))
+            ++rerollAlls;
         if (resetTrig.process(inputs[RESET_IN].getVoltage(), 0.1f, 1.f)) ++resets;
         const bool on = linked(args.frame);
         const bridge::GroupFrame f = on ? frame.read() : bridge::GroupFrame();
@@ -339,14 +345,16 @@ struct RhythmWidget : ModuleWidget {
             genJacks.push_back({k, w});
         }
 
-        const float bx[5] = {6.1f, 18.29f, 30.48f, 42.67f, 54.86f};
+        const float bx[6] = {5.3f, 15.37f, 25.44f, 35.52f, 45.59f, 55.66f};
         addParam(createParamCentered<VCVButton>(mm2px(Vec(bx[0], 91.f)), module, Rhythm::REROLL));
-        addParam(createParamCentered<VCVButton>(mm2px(Vec(bx[1], 91.f)), module, Rhythm::REDEAL));
-        addParam(createParamCentered<VCVLatch>(mm2px(Vec(bx[2], 91.f)), module, Rhythm::FILL_NOW));
-        addParam(createParamCentered<VCVLatch>(mm2px(Vec(bx[3], 91.f)), module, Rhythm::MUTE));
-        const char* bName[5] = {"REROLL", "REDEAL", "FILL NOW", "MUTE", "RESET"};
-        const int in[5] = {Rhythm::REROLL_IN, Rhythm::REDEAL_IN, Rhythm::FILL_IN, Rhythm::MUTE_IN, Rhythm::RESET_IN};
-        for (int i = 0; i < 5; ++i) {
+        addParam(createParamCentered<VCVButton>(mm2px(Vec(bx[1], 91.f)), module, Rhythm::REROLL_ALL));
+        addParam(createParamCentered<VCVButton>(mm2px(Vec(bx[2], 91.f)), module, Rhythm::REDEAL));
+        addParam(createParamCentered<VCVLatch>(mm2px(Vec(bx[3], 91.f)), module, Rhythm::FILL_NOW));
+        addParam(createParamCentered<VCVLatch>(mm2px(Vec(bx[4], 91.f)), module, Rhythm::MUTE));
+        // ALL: Reroll, and every voice in the group gets new notes with it.
+        const char* bName[6] = {"REROLL", "ALL", "REDEAL", "FILL NOW", "MUTE", "RESET"};
+        const int in[6] = {Rhythm::REROLL_IN, Rhythm::REROLL_ALL_IN, Rhythm::REDEAL_IN, Rhythm::FILL_IN, Rhythm::MUTE_IN, Rhythm::RESET_IN};
+        for (int i = 0; i < 6; ++i) {
             l->add(bx[i], 86.f, bName[i], 5.f);
             addInput(createInputCentered<PJ301MPort>(mm2px(Vec(bx[i], 100.5f)), module, in[i]));
         }
