@@ -20,6 +20,7 @@ extern Model* modelSongOuts;
 extern Model* modelRhythm;
 extern Model* modelMono;
 extern Model* modelPoly;
+extern Model* modelSwell;
 
 namespace planchette {
 
@@ -43,6 +44,7 @@ struct Base : Module {
     virtual Kind kind() const = 0;
     std::atomic<std::int64_t> touched{-(std::int64_t{1} << 40)};  // the engine frame a Core last wrote this
     std::atomic<int> group{-1};                                     // its group's place in the chain (Rhythm, voices)
+    Handoff<bridge::SongFrame> clock;  // the song's clock, written by the Core to every module it plays for (Swell reads it)
     bool linked(std::int64_t frame) const { return frame - touched.load(std::memory_order_relaxed) < 64; }
     void touch(std::int64_t frame, int g) {
         touched.store(frame, std::memory_order_relaxed);

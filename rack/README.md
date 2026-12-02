@@ -12,6 +12,9 @@ mockups" canvas.
 | Rhythm | 12 | one group: its rhythm, dealt to the voices on its right |
 | Mono | 6 | one Lead or Bass voice |
 | Poly | 6 | one Chord voice, on a polyphonic cable |
+| Swell | 8 | slow, seeded weather around home for any value; docks against the chain or runs alone |
+
+The plugin's brand is sleepunit; its slug stays `Planchette`, so patches keep loading.
 
 Where a module sits decides what it belongs to: a Core starts a chain, a Rhythm starts a group, voices belong to the
 Rhythm on their left, and order is member order. A gap ends the chain. Changing the chain is a new song from the next
@@ -56,6 +59,23 @@ it two things it can't make on its own:
 Letters, Vary and rerolls land at the next bar line, or at the next step (the Core's menu). Bar and Phrase fire 2 ms
 ahead of the notes, so a sequencer they clock has answered before the bar line is played. Letter out carries the letter
 playing (1 V a letter), Varied is high while a Vary plays.
+
+## Swell
+
+Very slow weather to add to a value you've already dialled in: patch it into a cutoff's CV and it drifts above and
+below where you set the knob. One shape per swell (256 bars by default), rolled from the seed: WAVES (four rises, each
+higher, each fading home) most of the time, and now and then TIDE, SAW, ARC or SURGE, likelier the longer it's been.
+The same seed is the same weather every time.
+
+- **Center** leans the band around home (at noon the quiet stretches sit a little below, the peaks above); **Width**
+  opens it, up to ±5 V. Both glide over about a bar. The attenuator at the destination (or an 8VERT) sets how hard
+  each one takes it.
+- **Weather** (button or trigger): a new seed, crossfaded over two bars.
+- **Clock.** Touching a Planchette module a Core is playing for, it reads the song's bar position, and its Bar and
+  Reset jacks hide. Alone, they show: Bar takes a pulse a bar (or more; see the menu) and glides between pulses. A
+  jack with a cable in it always shows and wins: Bar patched overrides the dock, Reset patched starts the weather over.
+- **Menu:** swell length (64, 128, 256, 320 bars), pulses per bar on Bar, output ±5 V or 0–10 V. The engine is
+  `bridge/swell.hpp`, tested by `tests/swell.cpp`.
 
 ## Right-click menus
 

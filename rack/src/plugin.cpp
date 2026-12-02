@@ -12,6 +12,7 @@ void init(Plugin* p) {
     p->addModel(modelRhythm);
     p->addModel(modelMono);
     p->addModel(modelPoly);
+    p->addModel(modelSwell);
 }
 
 namespace planchette {

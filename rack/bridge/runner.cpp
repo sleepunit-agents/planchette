@@ -179,6 +179,8 @@ void Runner::ahead(bool now, std::int64_t tick) {
     aheadTick_ = tick;
     const Song& s = built_.song;
     const std::int64_t bar = tick / barTicks(s);
+    songFrame_.barPos = static_cast<double>(tick) / static_cast<double>(barTicks(s));
+    songFrame_.phraseLength = std::max(1, s.phraseLength);
     if (bar != songFrame_.bar) {
         songFrame_.bar = bar;
         ++songFrame_.bars;

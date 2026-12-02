@@ -61,6 +61,8 @@ struct SongFrame {
     int chordRootPc = 0;
     int letter = 0;       // the letter playing (the Song panel's), 0 A … 7 H
     bool varied = false;  // a Vary playing
+    double barPos = 0;    // where the clock is, in bars from bar 0 (a fraction within the bar), as Bar sees it
+    int phraseLength = 4;
 };
 
 class Runner {

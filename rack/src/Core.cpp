@@ -324,6 +324,12 @@ struct Core : Base {
             o->touch(frame, -1);
             o->frame.write(runner.song());
         }
+        // The clock for anything that docks against the chain (Swell): every module the Core plays for, and itself.
+        const bridge::SongFrame sf = runner.song();
+        touch(frame, -1);
+        clock.write(sf);
+        for (Module* m : walked)
+            if (Base* b = family(m)) b->clock.write(sf);
         showChord = runner.running() || runner.tick() > 0 ? runner.song().chordRootPc : -1;
         showBar = runner.song().bar;
     }
